@@ -1,5 +1,5 @@
 import { createDocumentPdf } from "./document-pdf";
-import { parsePrivacyNoticeSnapshot, privacyControllerLabel } from "./privacy-notice";
+import { isReceiptOnlyNotice, parsePrivacyNoticeSnapshot, privacyControllerLabel } from "./privacy-notice";
 
 /** No current workspace fields or unrelated customer fields enter a saved notice. */
 export async function createPrivacyNoticePdf(snapshot: unknown, revokedAt?: string): Promise<Uint8Array> {
@@ -17,17 +17,22 @@ export async function createPrivacyNoticePdf(snapshot: unknown, revokedAt?: stri
     pdf.section(section.title);
     pdf.text(section.text, { size: 9.5 });
   }
-  pdf.section("Önkéntes karbantartói adattovábbítás");
-  pdf.text(notice.consentText, { size: 9.5 });
-  if (notice.partner) {
-    const partner = notice.partner;
-    pdf.text([`Karbantartó partner: ${partner.legalName}`, partner.address, partner.taxNumber ? `Adószám: ${partner.taxNumber}` : "", [partner.email, partner.phone].filter(Boolean).join(" · ")].filter(Boolean).join("\n"), { size: 9.5 });
-  } else pdf.text("Karbantartó partner nincs kijelölve; adattovábbítás nem engedélyezett.", { size: 9.5 });
-  pdf.text(notice.consentGranted ? "[X] Hozzájárultam a megjelölt partner részére történő adattovábbításhoz." : "[ ] Nem adtam hozzájárulást karbantartó partner részére történő adattovábbításhoz.", { size: 10 });
-  if (revokedAt) {
-    const revoked = new Date(revokedAt);
-    if (!Number.isFinite(revoked.getTime())) throw new Error("A hozzájárulás visszavonásának időpontja hibás.");
-    pdf.text(`A hozzájárulást később visszavonták: ${revoked.toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}. Az eredeti döntés fent látható.`, { size: 9.5 });
+  if (isReceiptOnlyNotice(notice)) {
+    pdf.section("A tájékoztató átvétele");
+    pdf.text(notice.consentText, { size: 9.5 });
+  } else {
+    pdf.section("Önkéntes karbantartói adattovábbítás");
+    pdf.text(notice.consentText, { size: 9.5 });
+    if (notice.partner) {
+      const partner = notice.partner;
+      pdf.text([`Karbantartó partner: ${partner.legalName}`, partner.address, partner.taxNumber ? `Adószám: ${partner.taxNumber}` : "", [partner.email, partner.phone].filter(Boolean).join(" · ")].filter(Boolean).join("\n"), { size: 9.5 });
+    } else pdf.text("Karbantartó partner nincs kijelölve; adattovábbítás nem engedélyezett.", { size: 9.5 });
+    pdf.text(notice.consentGranted ? "[X] Hozzájárultam a megjelölt partner részére történő adattovábbításhoz." : "[ ] Nem adtam hozzájárulást karbantartó partner részére történő adattovábbításhoz.", { size: 10 });
+    if (revokedAt) {
+      const revoked = new Date(revokedAt);
+      if (!Number.isFinite(revoked.getTime())) throw new Error("A hozzájárulás visszavonásának időpontja hibás.");
+      pdf.text(`A hozzájárulást később visszavonták: ${revoked.toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}. Az eredeti döntés fent látható.`, { size: 9.5 });
+    }
   }
   await pdf.signature(notice.signatureDataUrl, notice.signerName, notice.signedAt);
   return pdf.save();

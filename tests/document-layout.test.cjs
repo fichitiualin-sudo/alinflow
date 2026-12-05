@@ -39,6 +39,20 @@ test("report and purchase previews append one saved notice with its own signatur
   }
 });
 
+test("partnerless notices show their signed receipt in preview and export; prior decisions keep their original layout", () => {
+  const privacy = h.load("src/lib/alinflow/privacy-notice.ts");
+  const { PrivacyNoticeDocument } = h.load("src/components/alinflow/PrivacyNoticeDocument.tsx");
+  const receipt = privacy.partnerConsentText(privacy.defaultPrivacyNoticeConfig());
+  for (const consentText of [receipt, "Karbantartó partner nincs megjelölve; partneri adattovábbításhoz nem adok hozzájárulást."]) {
+    const saved = privacyNotice({ partner: null, consentText });
+    for (const html of [renderToStaticMarkup(PrivacyNoticeDocument({ notice: saved })), buildPrivacyNoticeHtml(saved)]) {
+      assert.ok(html.includes(consentText));
+      assert.equal(html.includes("Nem adtam hozzájárulást"), consentText !== receipt);
+      assert.equal(html.includes("Önkéntes karbantartói adattovábbítás"), consentText !== receipt);
+    }
+  }
+});
+
 test("HTML export keeps saved notice content escaped and leaves old reports without a notice", () => {
   const saved = privacyNotice({ sections: [{ title: "Mentett <cím>", text: "Mentett <script>alert(1)</script> szöveg" }] });
   const html = buildWorkReportHtml(customer, { ...report, privacyNotice: saved }, declaration.quoteItems);
