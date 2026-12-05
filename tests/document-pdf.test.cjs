@@ -218,6 +218,12 @@ test("maintenance PDF has its own signed notice and no purchase declaration or d
   assert.match(content.join("\n"), /Karbantartást végző vállalkozás/);
   assert.match(content.join("\n"), /TESZT szolgáltató EV/);
   assert.doesNotMatch(content.join("\n"), /TESZT készülékértékesítő|Készülék értékesítője/);
+  const { defaultPrivacyNoticeConfig, partnerConsentText } = loadTypeScript("src/lib/alinflow/privacy-notice.ts");
+  const receipt = partnerConsentText(defaultPrivacyNoticeConfig());
+  content.length = 0;
+  await createPrivacyNoticePdf({ ...saved, partner: null, consentGranted: false, consentText: receipt });
+  assert.ok(content.includes(receipt));
+  assert.doesNotMatch(content.join("\n"), /Önkéntes karbantartói adattovábbítás|Nem adtam hozzájárulást/);
 });
 
 test("email route never sends when the saved signature cannot be rendered", async () => {

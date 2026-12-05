@@ -8,7 +8,7 @@ import { formatSignedAt, hasValidWorkReportSignature, workAcceptanceText, workRe
 import { appointmentSummaryLabel, appointmentWorkLabel, normalizeAppointmentType } from "@/lib/alinflow/appointments";
 import { Back } from "@/components/alinflow/LayoutPrimitives";
 import { WorkSectionToggleButton } from "@/components/alinflow/WorkSectionToggleButton";
-import { buildPrivacyNoticeContent, buildPrivacyNoticeSnapshot, normalizePrivacyNoticeConfig, partnerConsentText, privacyNoticeConfigValidation, privacyNoticeControllers, privacyControllerLabel, MAINTENANCE_PRIVACY_NOTICE_VERSION, OTHER_PRIVACY_NOTICE_VERSION, type PrivacyNoticeConfig, type PrivacyNoticeSnapshot } from "@/lib/alinflow/privacy-notice";
+import { isReceiptOnlyNotice, buildPrivacyNoticeContent, buildPrivacyNoticeSnapshot, normalizePrivacyNoticeConfig, partnerConsentText, privacyNoticeConfigValidation, privacyNoticeControllers, privacyControllerLabel, MAINTENANCE_PRIVACY_NOTICE_VERSION, OTHER_PRIVACY_NOTICE_VERSION, type PrivacyNoticeConfig, type PrivacyNoticeSnapshot } from "@/lib/alinflow/privacy-notice";
 import { PrivacyNoticeDocument } from "@/components/alinflow/PrivacyNoticeDocument";
 
 type WorkReportPanelProps = {
@@ -200,7 +200,7 @@ export function WorkReportPanel({
                 <summary className="cursor-pointer font-bold">Aláírt tájékoztató</summary>
                 <div className="mt-4 overflow-hidden rounded-xl bg-white text-slate-900"><PrivacyNoticeDocument notice={workReport.privacyNotice} revokedAt={workReport.privacyConsentRevokedAt}/></div>
               </details>
-              <p className="mt-3 text-sm font-bold">{workReport.privacyConsentRevokedAt ? `Partneri hozzájárulás visszavonva: ${formatSignedAt(workReport.privacyConsentRevokedAt)}` : workReport.privacyNotice.consentGranted ? `Partneri hozzájárulás: ${workReport.privacyNotice.partner?.legalName}` : "Partneri adatátadáshoz nincs hozzájárulás."}</p>
+              {!isReceiptOnlyNotice(workReport.privacyNotice) && <p className="mt-3 text-sm font-bold">{workReport.privacyConsentRevokedAt ? `Partneri hozzájárulás visszavonva: ${formatSignedAt(workReport.privacyConsentRevokedAt)}` : workReport.privacyNotice.consentGranted ? `Partneri hozzájárulás: ${workReport.privacyNotice.partner?.legalName}` : "Partneri adatátadáshoz nincs hozzájárulás."}</p>}
               {workReport.id && workReport.privacyNotice.consentGranted && !workReport.privacyConsentRevokedAt && onRevokePrivacyConsent ? (
                 <button type="button" onClick={onRevokePrivacyConsent} className="mt-3 rounded-xl border border-slate-400/40 px-4 py-3 text-sm font-bold">Hozzájárulás visszavonásának rögzítése</button>
               ) : null}
@@ -220,7 +220,7 @@ export function WorkReportPanel({
                   {partnerReady ? <label className="mt-4 flex items-start gap-3 rounded-2xl border border-slate-400/30 p-4">
                     <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-emerald-500" checked={consentGranted} onChange={(event) => { setConsentGranted(event.target.checked); setSignatureDraft(""); }}/>
                     <span className="text-sm leading-relaxed"><b>Karbantartó partner – önkéntes</b><br/>{partnerConsentText(privacy, appointmentType)}<br/><span className="mt-2 block">{privacy.partner.address} · {privacy.partner.email}{privacy.partner.phone ? ` · ${privacy.partner.phone}` : ""}</span></span>
-                  </label> : <p className="mt-3 text-sm">Karbantartó partner még nincs megadva; partneri adatátadáshoz nem kérünk hozzájárulást.</p>}
+                  </label> : null}
                   <p className="mt-3 text-sm">Az aláírás a tájékoztató átvételét is rögzíti.{partnerReady ? " A partneri adatátadás csak a külön pipa kijelölésével engedélyezett." : ""}</p>
                 </>}
               </> : <p className="text-sm text-amber-700">A tájékoztató adatai még hiányosak. A Beállításokban egészítsd ki őket a munkalap aláírása előtt.</p>}

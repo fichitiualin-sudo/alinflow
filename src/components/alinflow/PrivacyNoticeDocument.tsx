@@ -1,4 +1,4 @@
-import { privacyControllerLabel, type PrivacyNoticeSnapshot } from "@/lib/alinflow/privacy-notice";
+import { isReceiptOnlyNotice, privacyControllerLabel, type PrivacyNoticeSnapshot } from "@/lib/alinflow/privacy-notice";
 import { formatSignedAt } from "@/lib/alinflow/work-report";
 
 /** Render the version shown when this signature was made, never today's settings. */
@@ -28,11 +28,16 @@ export function PrivacyNoticeDocument({ notice, revokedAt }: { notice: PrivacyNo
       <p className="mt-1 whitespace-pre-wrap">{section.text}</p>
     </section>)}
     <section className="mt-4 border-l-2 border-teal-700 pl-3">
-      <h3 className="break-after-avoid font-bold">Önkéntes karbantartói adattovábbítás</h3>
-      <p className="mt-1">{notice.consentText}</p>
-      <p className="mt-2">Karbantartó partner: {notice.partner ? party(notice.partner) : "Nincs kijelölve; adattovábbítás nem engedélyezett."}</p>
-      <p className="mt-2 font-bold">{notice.consentGranted ? "☑ Hozzájárultam a megjelölt partner részére történő adattovábbításhoz." : "☐ Nem adtam hozzájárulást karbantartó partner részére történő adattovábbításhoz."}</p>
-      {revokedAt ? <p className="mt-2 font-bold">A hozzájárulást később visszavonták: {formatSignedAt(revokedAt)}. Az eredeti döntés fent látható.</p> : null}
+      {isReceiptOnlyNotice(notice) ? <>
+        <h3 className="break-after-avoid font-bold">A tájékoztató átvétele</h3>
+        <p className="mt-1">{notice.consentText}</p>
+      </> : <>
+        <h3 className="break-after-avoid font-bold">Önkéntes karbantartói adattovábbítás</h3>
+        <p className="mt-1">{notice.consentText}</p>
+        <p className="mt-2">Karbantartó partner: {notice.partner ? party(notice.partner) : "Nincs kijelölve; adattovábbítás nem engedélyezett."}</p>
+        <p className="mt-2 font-bold">{notice.consentGranted ? "☑ Hozzájárultam a megjelölt partner részére történő adattovábbításhoz." : "☐ Nem adtam hozzájárulást karbantartó partner részére történő adattovábbításhoz."}</p>
+        {revokedAt ? <p className="mt-2 font-bold">A hozzájárulást később visszavonták: {formatSignedAt(revokedAt)}. Az eredeti döntés fent látható.</p> : null}
+      </>}
     </section>
     <section className="mt-5 flex break-inside-avoid flex-col items-end gap-2">
       <img src={notice.signatureDataUrl} alt="Az adatkezelési dokumentumhoz rögzített ügyfélaláírás" className="h-[18mm] max-w-[56mm] object-contain" />

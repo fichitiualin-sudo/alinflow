@@ -6,7 +6,7 @@ import { DEFAULT_SELLER_COMPANY } from "./purchase-declarations";
 import { defaultWorkDescription, formatSignedAt, hasValidWorkReportSignature, workAcceptanceText, workReportTitle, workReportSnapshotCustomer } from "./work-report";
 import type { WorkspaceSettings } from "./workspace-settings";
 import { defaultWorkspaceSettings, settingsBrandName, settingsFooterLines } from "./workspace-settings";
-import { parsePrivacyNoticeSnapshot, privacyControllerLabel } from "./privacy-notice";
+import { isReceiptOnlyNotice, parsePrivacyNoticeSnapshot, privacyControllerLabel } from "./privacy-notice";
 
 export type SignedDocumentExportFile = {
   path: string;
@@ -129,10 +129,10 @@ function privacyNoticeBody(snapshot: unknown, revokedAt?: string) {
     <h2>Ügyfél adatai</h2>
     <p>Név: ${escapeHtml(notice.customer.name)}<br>Cím: ${escapeHtml(notice.customer.address)}<br>Telefonszám: ${escapeHtml(notice.customer.phone || "Nincs megadva")}<br>Email: ${escapeHtml(notice.customer.email || "Nincs megadva")}</p>
     ${notice.sections.map((section) => `<h2>${escapeHtml(section.title)}</h2><p>${escapeHtml(section.text)}</p>`).join("")}
-    <h2>Önkéntes karbantartói adattovábbítás</h2><p>${escapeHtml(notice.consentText)}</p>
+    ${isReceiptOnlyNotice(notice) ? `<h2>A tájékoztató átvétele</h2><p>${escapeHtml(notice.consentText)}</p>` : `<h2>Önkéntes karbantartói adattovábbítás</h2><p>${escapeHtml(notice.consentText)}</p>
     <p>Karbantartó partner: ${notice.partner ? party(notice.partner) : "Nincs kijelölve; adattovábbítás nem engedélyezett."}</p>
     <p><strong>${notice.consentGranted ? "☑ Hozzájárultam a megjelölt partner részére történő adattovábbításhoz." : "☐ Nem adtam hozzájárulást karbantartó partner részére történő adattovábbításhoz."}</strong></p>
-    ${revokedAt ? `<p>A hozzájárulást később visszavonták: ${escapeHtml(formatSignedAt(revokedAt))}. Az eredeti döntés fent látható.</p>` : ""}
+    ${revokedAt ? `<p>A hozzájárulást később visszavonták: ${escapeHtml(formatSignedAt(revokedAt))}. Az eredeti döntés fent látható.</p>` : ""}`}
     <div class="notice-signature"><img src="${escapeHtml(notice.signatureDataUrl)}" alt="Az adatkezelési dokumentumhoz rögzített ügyfélaláírás"><p>${escapeHtml(notice.signerName)}</p><span class="notice-meta">Aláírva: ${escapeHtml(formatSignedAt(notice.signedAt))}</span></div>
   </article>`;
 }

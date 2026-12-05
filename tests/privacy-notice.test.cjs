@@ -101,11 +101,18 @@ test("notice validity requires the freshly captured report signature, signer and
   assert.equal(privacy.privacyNoticeMatchesWorkReportSignature(snapshot, { ...input, signedAt: "2026-10-11T14:00:00+02:00" }), true);
 });
 
-test("optional refusal works without a partner, while granted consent requires a complete named partner", () => {
+test("partnerless signing records a receipt and keeps historic refusals readable; consent requires a complete named partner", () => {
   const refused = privacy.buildPrivacyNoticeSnapshot(snapshotInput());
   assert.equal(refused.consentGranted, false);
   assert.equal(refused.partner, null);
-  assert.match(refused.consentText, /nem adok hozzájárulást/);
+  assert.equal(privacy.isReceiptOnlyNotice(refused), true);
+  assert.match(refused.consentText, /tájékoztató átvételét/);
+  for (const appointmentType of ["installation", "maintenance", "other"]) {
+    const notice = privacy.buildPrivacyNoticeSnapshot(snapshotInput({ appointmentType }));
+    assert.doesNotMatch(JSON.stringify(notice.sections), /partner|hozzájárulás/i);
+  }
+  const previous = { ...clone(refused), consentText: "Karbantartó partner nincs megjelölve; partneri adattovábbításhoz nem adok hozzájárulást." };
+  assert.equal(privacy.isReceiptOnlyNotice(privacy.parsePrivacyNoticeSnapshot(previous)), false);
   assert.throws(() => privacy.buildPrivacyNoticeSnapshot(snapshotInput({ consentGranted: true })), /Karbantartó partner/);
   const named = { ...config(), partner: party("Teszt Partner EV") };
   const accepted = privacy.buildPrivacyNoticeSnapshot(snapshotInput({ config: named, consentGranted: true }));
@@ -153,7 +160,7 @@ test("saved snapshot parsing distinguishes absence from malformed data and never
 });
 
 test("notice separates contractual billing from consent and includes revocation and complaint routes", () => {
-  const text = privacy.buildPrivacyNoticeContent(config()).map((section) => section.text).join("\n");
+  const text = privacy.buildPrivacyNoticeContent({ ...config(), partner: party("Teszt Partner EV") }).map((section) => section.text).join("\n");
   assert.match(text, /jogi kötelezettség/);
   assert.match(text, /önkéntes hozzájárulás/);
   assert.match(text, /bármikor visszavonható/);
