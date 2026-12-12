@@ -58,7 +58,7 @@ test("Restored deployment schema regressions (localhost only)", {
 
     await check("RLS exposes only the synthetic member workspace", async () => {
       assert.equal(Number(await scalar("select count(*) from customers")), 1);
-      await rejected(() => complete(a, [], randomUUID()), /jogosultsag/);
+      await rejected(() => complete(a, [], randomUUID()), { code: "42501" });
       await db.query("set local role anon");
       await rejected(() => complete(), /permission denied/);
     });
