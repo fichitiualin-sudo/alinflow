@@ -16,6 +16,11 @@ function fixture(options = {}) {
     if (options.rpcError) return { error: { message: 'synthetic database error' } };
     const key = [args.p_workspace_id, args.p_customer_id, args.p_appointment_id, args.p_invoice_kind].join('/');
     let entry = entries.get(key);
+    if (name === 'reconcile_invoice_checklist') {
+      assert.equal(entry?.state, 'confirmed');
+      if (options.reconcileThrows) throw Error('temporary database outage');
+      return options.reconcileError ? { error: { code: 'TEST' } } : { data: true };
+    }
     if (name === 'claim_invoice_delivery') {
       if (options.claimStatus) return { data: { status: options.claimStatus } };
       if (entry?.state === 'confirmed') return { data: { status: 'confirmed', ...entry.receipt } };
@@ -180,6 +185,22 @@ test('a confirmed invoice survives a new request and returns its original email 
   const again = await (await f.post({ amount: 20000, sendEmail: false })).json();
   assert.deepEqual(again, first); assert.equal(again.invoiceNumber, 'SYNTHETIC-1'); assert.equal(again.emailSent, true);
   assert.equal(f.requests.length, 1);
+  const reconciliationCalls = f.calls.filter(call => call.name === 'reconcile_invoice_checklist');
+  assert.equal(reconciliationCalls.length, 2);
+  for (const call of reconciliationCalls) assert.deepEqual({ ...call.args }, {
+    p_workspace_id: workspace, p_customer_id: customer, p_appointment_id: appointment, p_invoice_kind: 'labor',
+  });
+});
+
+test('a checklist repair failure preserves the confirmed receipt without reissuing the invoice', async () => {
+  for (const options of [{ reconcileThrows: true }, { reconcileError: true }]) {
+    const f = fixture(options);
+    const receipt = await (await f.post()).json();
+    assert.equal(receipt.invoiceNumber, 'SYNTHETIC-1');
+    assert.deepEqual(await (await f.post()).json(), receipt);
+    assert.equal(f.requests.length, 1);
+    assert.equal(f.calls.at(-1).name, 'reconcile_invoice_checklist');
+  }
 });
 
 test('provider acceptance with lost network response cannot create another invoice on retry', async () => {

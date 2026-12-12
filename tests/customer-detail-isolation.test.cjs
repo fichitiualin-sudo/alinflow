@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { harness } = require("./helpers.cjs");
+const { harness, database } = require("./helpers.cjs");
 const h = harness({ console: { warn() {} } });
 
 function fixture(outcome = "success", deferredState = false) {
@@ -19,6 +19,7 @@ function fixture(outcome = "success", deferredState = false) {
     user: { id: "user-a" }, authUserIdRef: scope.user, authLoadGenerationRef: scope.generation,
     currentWorkspaceId: () => scope.workspace,
     detailDataLoadedRef: loaded, detailDataLoadingRef: loading,
+    workChecklistsByCustomer: state.checklists,
     setDetailDataLoadingByCustomer: setter("loading"), setDetailDataLoadedByCustomer: setter("loaded"),
     setWorkReportsByCustomer: setter("reports"), setMaintenanceReportsByCustomer: setter("maintenance"),
     setDocumentsByCustomer: setter("documents"), setPurchaseDeclarationsByCustomer: setter("declarations"),
@@ -35,7 +36,7 @@ function fixture(outcome = "success", deferredState = false) {
     documentFromRow: (row) => row, declarationFromRow: (row) => row, workChecklistFromRow: (row) => row,
     customerWithDetailDocuments: (customer, documents) => ({ ...customer, documents }),
   };
-  const action = h.functions(["loadCustomerDetailData", "replaceLoadedDetailIds"], context).loadCustomerDetailData;
+  const action = h.functions(["loadCustomerDetailData", "replaceLoadedDetailIds", "isNewerChecklist"], context).loadCustomerDetailData;
   return { action, release, scope, state, loaded, loading, queued };
 }
 
@@ -70,6 +71,44 @@ test("current customer detail success still populates every document cache and f
   assert.equal(run.loaded.current["customer-a"], true);
   assert.equal(run.loading.current["customer-a"], false);
   assert.equal(run.state.messages.length, 0);
+});
+
+test("a delayed refresh preserves both a newer checklist and one first created while reading", async () => {
+  const run = fixture();
+  const pending = run.action(["customer-a"]);
+  const current = { revision: 3, updatedAt: "", alinInvoice: true };
+  const inserted = { revision: 1, updatedAt: "", nkvh: true };
+  run.state.checklists = { "customer-a:installation-a": current, "customer-a:new-installation": inserted };
+  run.release();
+  await pending;
+  assert.equal(run.state.checklists["customer-a:installation-a"], current);
+  assert.equal(run.state.checklists["customer-a:new-installation"], inserted);
+});
+
+test("reopening a cached appointment refreshes just its checklist, including a server-confirmed invoice", async () => {
+  const customer = { id: "c", activeAppointmentId: "a" };
+  const old = { revision: 1, updatedAt: "", alinInvoice: false };
+  let checklists = { "c:a": old, "c:b": old };
+  let reads = 0;
+  const ctx = {
+    user: { id: "user" }, authUserIdRef: { current: "user" }, authLoadGenerationRef: { current: 1 },
+    currentWorkspaceId: () => "scope", selectedWorkKeyRef: { current: "c:a" }, workChecklistsByCustomer: checklists,
+    setWorkChecklistsByCustomer: update => { checklists = update(checklists); },
+    workspaceQuery: query => query.eq("workspace_id", "scope"),
+    supabase: database(op => {
+      reads++;
+      assert.equal(op.table, "work_checklists");
+      assert.equal(op.single, true);
+      assert.deepEqual(op.filters, { workspace_id: "scope", customer_id: "c", appointment_id: "a" });
+      return { data: { checklist_revision: 2, alin_invoice: true }, error: null };
+    }),
+    setMessage: msg => assert.fail(msg),
+  };
+  const f = h.functions(["refreshWorkChecklist", "workScopeKey", "workChecklistFromRow", "checklistCompletedAtFromRow", "isNewerChecklist"], ctx);
+  await f.refreshWorkChecklist(customer);
+  assert.equal(reads, 1);
+  assert.equal(checklists["c:a"].alinInvoice, true);
+  assert.equal(checklists["c:b"], old);
 });
 
 test("a stale authenticated closure cannot start customer detail requests or set loading state", async () => {

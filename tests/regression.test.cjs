@@ -269,16 +269,39 @@ test("A08: cancellation replaces the existing history entry immediately", async 
 });
 
 test("A09: failed manual billing does not tick a box or report success", async () => {
-  let writes = 0, uiChanges = 0, message = "";
-  const f = h.functions(["markManualInvoice", "setChecklistItem", "updateChecklistForCustomer", "persistWorkChecklist", "workScopeKey"], {
-    ...base, selected: customer, effectiveChecklistFor: () => ({ alinInvoice: false }),
+  let writes = 0, uiChanges = 0, confirmations = 0, message = "", tone;
+  const pendingActionsRef = { current: new Set() };
+  const busy = [];
+  const billing = h.load("src/lib/alinflow/billing.ts");
+  const workspaceSettings = h.load("src/lib/alinflow/workspace-settings.ts").defaultWorkspaceSettings(null);
+  const f = h.functions(["markManualInvoice", "beginAction", "endAction", "setChecklistItem", "updateChecklistForCustomer", "persistWorkChecklist", "workScopeKey"], {
+    ...base, ...billing, workspaceSettings, selected: customer,
+    authUserIdRef: { current: base.user.id }, authLoadGenerationRef: { current: 1 },
+    selectedWorkKeyRef: { current: `${customer.id}:${customer.activeAppointmentId}` },
+    pendingActionsRef, setPendingActions: noop, setInvoiceBusy: value => busy.push(value),
+    navigator: { onLine: true },
+    window: { confirm: () => { confirmations++; return true; } },
+    effectiveChecklistFor: () => ({ alinInvoice: false }),
     setWorkChecklist: () => uiChanges++, setWorkChecklistsByCustomer: () => uiChanges++,
-    setMessage: v => message = v, supabase: database(() => { writes++; return { error: { message: "offline" } }; }) });
+    setMessage: (value, nextTone) => { message = value; tone = nextTone; },
+    supabase: { rpc: async (name, args) => {
+      writes++;
+      assert.equal(name, "patch_work_checklist");
+      assert.equal(args.p_workspace_id, "test-workspace");
+      assert.equal(args.p_customer_id, customer.id);
+      assert.equal(args.p_appointment_id, customer.activeAppointmentId);
+      assert.deepEqual(JSON.parse(JSON.stringify(args.p_patch)), { alinInvoice: true });
+      return { error: { message: "offline" } };
+    } } });
   await f.markManualInvoice("maintenance");
+  assert.equal(confirmations, 1);
   assert.equal(writes, 1);
   assert.equal(uiChanges, 0);
+  assert.equal(tone, "error");
   assert.match(message, /offline/);
   assert.doesNotMatch(message, /készre jelölve/);
+  assert.equal(pendingActionsRef.current.size, 0);
+  assert.deepEqual(busy, ["maintenance", null]);
 });
 
 test("A09: document errors never retry a customer-wide overwrite", async () => {

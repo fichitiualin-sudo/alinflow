@@ -35,6 +35,7 @@ function fixture(customerFields = {}, appointmentAddress, missingTable) {
   db.rpc = async name => {
     if (name === "claim_invoice_delivery") return { data: { status: "send", claim_token: "synthetic-claim" } };
     if (name === "finish_invoice_delivery") return { data: { status: "confirmed" } };
+    if (name === "reconcile_invoice_checklist") return { data: true };
     throw Error("Unexpected RPC: " + name);
   };
   const env = { NEXT_PUBLIC_SUPABASE_URL: "https://example.invalid", NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic-public",
