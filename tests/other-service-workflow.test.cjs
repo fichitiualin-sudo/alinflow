@@ -171,6 +171,7 @@ test("other report insert and update save only its own scoped signed worksheet",
     assert.equal(f.state.logs.length, 1); assert.equal(f.state.logs[0][1], "work_report");
     assert.equal(f.state.checklists.length, 1); assert.equal(f.state.checklists[0].signature, true);
     assert.equal(Object.hasOwn(f.state.checklists[0], "purchaseDeclaration"), false);
+    assert.equal(Object.hasOwn(f.state.checklists[0], "docsSent"), false);
     assert.equal(f.state.requests.length, 0); assert.equal(f.state.view, "work");
   }
 });

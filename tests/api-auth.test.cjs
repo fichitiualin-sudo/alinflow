@@ -32,6 +32,7 @@ function apiHarness(failure) {
     return name === "claim_invoice_delivery"
     ? { data: { status: "send", claim_token: "synthetic-invoice-claim" } }
     : name === "finish_invoice_delivery" ? { data: { status: "confirmed" } }
+    : name === "reconcile_invoice_checklist" ? { data: true }
     : { error: { message: "Unexpected RPC" } };
   };
   const h = harness({ process: { env }, fetch: async (url, options) => {
@@ -368,7 +369,7 @@ for (const kind of ["device", "labor", "maintenance"]) {
     assert.match(xml, /<bruttoErtek>12000<\/bruttoErtek>/);
     assert.match(xml, isDevice ? /<afaErtek>2551<\/afaErtek>/ : /<afaErtek>0<\/afaErtek>/);
     assert.doesNotMatch(xml, /synthetic-(?:labor|combined|split-labor)-key|OWN-EV|PRIMARY-EV|PRIMARY-PRIVATE/);
-    assert.deepEqual(fixture.invoiceRpcCalls, ["claim_invoice_delivery", "finish_invoice_delivery"]);
+    assert.deepEqual(fixture.invoiceRpcCalls, ["claim_invoice_delivery", "finish_invoice_delivery", "reconcile_invoice_checklist"]);
   });
 }
 

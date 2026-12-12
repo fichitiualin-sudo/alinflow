@@ -26,14 +26,18 @@ function fixture(options = {}) {
     activeWorkspaceIdRef: { current: "workspace-A" }, authUserIdRef: { current: "user-A" },
     authLoadGenerationRef: { current: 1 }, pendingActionsRef: { current: new Set() },
     invoiceReceiptsRef: { current: new Map() },
+    selectedWorkKeyRef: { current: `${customer.id}:${customer.activeAppointmentId}` },
   };
-  const initialChecklist = { ...plain(EMPTY_WORK_CHECKLIST), nkvh: true, completedAt: { nkvh: "2026-01-01T00:00:00Z" } };
+  const initialChecklist = { ...plain(EMPTY_WORK_CHECKLIST), revision: 0, updatedAt: "", nkvh: true, completedAt: { nkvh: "2026-01-01T00:00:00Z" } };
   const state = {
     customer, checklist: initialChecklist, cache: { [`${customer.id}:${customer.activeAppointmentId}`]: initialChecklist },
     writes: [], requests: [], messages: [], busy: [], uiCalls: [], queued: [], confirmations: 0,
   };
   const writeStarted = deferred(), requestStarted = deferred(), sessionStarted = deferred();
-  function apply(field, value) { state[field] = typeof value === "function" ? value(state[field]) : value; }
+  function apply(field, value) {
+    state[field] = typeof value === "function" ? value(state[field]) : value;
+    if (field === "cache") state.checklist = state.cache[refs.selectedWorkKeyRef.current] || state.checklist;
+  }
   function setUi(field, value) {
     state.uiCalls.push(field);
     if (options.queueUi) state.queued.push(() => apply(field, value));
@@ -45,11 +49,31 @@ function fixture(options = {}) {
     requestStarted.resolve();
     return options.send ? options.send(request) : Response.json({ ok: true, invoiceNumber: "SYNTHETIC-INVOICE", emailSent: false });
   }
-  const supabase = database(async op => {
+  const rows = new Map();
+  const supabase = { rpc: async (name, args) => {
+    assert.equal(name, "patch_work_checklist");
+    const op = { name, args };
     state.writes.push(plain(op));
+    const count = state.writes.length;
+    const key = `${args.p_workspace_id}:${args.p_customer_id}:${args.p_appointment_id}`;
+    const row = rows.get(key) || {
+      workspace_id: args.p_workspace_id, customer_id: args.p_customer_id, appointment_id: args.p_appointment_id,
+      nkvh: true, completed_at: { nkvh: "2026-01-01T00:00:00Z" }, checklist_revision: 0,
+    };
+    const next = { ...row, completed_at: { ...row.completed_at }, checklist_revision: row.checklist_revision + 1 };
+    for (const [field, value] of Object.entries(args.p_patch)) {
+      next[field.replace(/[A-Z]/g, c => "_" + c.toLowerCase())] = value;
+      if (value) next.completed_at[field] ||= "2026-12-12T10:00:00Z";
+      else delete next.completed_at[field];
+    }
     writeStarted.resolve();
-    return options.write ? options.write(op, state.writes.length) : { error: null };
-  });
+    const outcome = await options.write?.(op, count);
+    if (outcome?.error) return outcome;
+    rows.set(key, next);
+    const reply = { error: null, data: plain(next) };
+    await options.afterCommit?.(op, count);
+    return reply;
+  } };
   supabase.auth = { getSession: async () => {
     sessionStarted.resolve();
     return options.session ? options.session() : {
@@ -60,7 +84,7 @@ function fixture(options = {}) {
     return h.functions([
       "markManualInvoice", "createInvoice", "toggleChecklist", "setChecklistItem", "updateChecklistForCustomer",
       "persistWorkChecklist", "workScopeKey", "beginAction", "endAction", "currentWorkspaceId",
-      "withWorkspace", "workspaceOnConflict", "effectiveChecklistFor", "documentsForCustomerScope",
+      "workChecklistFromRow", "checklistCompletedAtFromRow", "isNewerChecklist", "effectiveChecklistFor", "documentsForCustomerScope",
       ...(options.realAuthenticatedFetch ? ["authenticatedFetch"] : []),
     ], {
       ...products, ...billing, ...appointments, ...reports, ...documents, ...refs,
@@ -85,7 +109,8 @@ function fixture(options = {}) {
   function changeScope(change) {
     change(refs);
     state.customer = { ...customer, id: "current-customer", activeAppointmentId: "current-appointment" };
-    state.checklist = plain(EMPTY_WORK_CHECKLIST);
+    refs.selectedWorkKeyRef.current = "current-customer:current-appointment";
+    state.checklist = { ...plain(EMPTY_WORK_CHECKLIST), revision: 0, updatedAt: "" };
     state.cache = { "current-customer:current-appointment": state.checklist };
     state.messages = [];
     state.uiCalls = [];
@@ -100,7 +125,7 @@ function fixture(options = {}) {
       throw Error(`Action finished before the expected boundary: ${JSON.stringify(state.messages)}`);
     })]);
   }
-  return { state, refs, customer, run, changeScope,
+  return { state, refs, customer, run, render, changeScope,
     waitForWrite: action => waitFor(writeStarted, action),
     waitForRequest: action => waitFor(requestStarted, action),
     waitForSession: action => waitFor(sessionStarted, action),
@@ -113,6 +138,91 @@ const scopeChanges = [
   ["user change in the same workspace", refs => { refs.authUserIdRef.current = "user-B"; }],
   ["new session with the same user and workspace", refs => { refs.authLoadGenerationRef.current += 2; }],
 ];
+
+test("legacy single-workspace saves retry a concurrent edit and preserve its timestamp", async () => {
+  const h = harness();
+  const target = { id: "customer", activeAppointmentId: "work" };
+  let version = "2026-12-01T10:00:00Z";
+  const sentAt = "2026-12-02T10:00:00Z";
+  let saved = { customer_id: target.id, appointment_id: target.activeAppointmentId, nkvh: true,
+    updated_at: version, completed_at: { nkvh: version } };
+  let attempts = 0;
+  const db = database(op => {
+    assert.equal(op.table, "work_checklists");
+    assert.equal(op.filters.customer_id, target.id);
+    assert.equal(op.filters.appointment_id, target.activeAppointmentId);
+    if (op.method === "select") return { data: plain(saved), error: null };
+    assert.equal(op.method, "update");
+    if (++attempts === 1) {
+      saved = { ...saved, docs_sent: true, completed_at: { ...saved.completed_at, docsSent: sentAt }, updated_at: sentAt };
+      return { data: null, error: null };
+    }
+    assert.equal(op.filters.updated_at, sentAt);
+    assert.equal(Object.hasOwn(op.value, "docs_sent"), false);
+    saved = { ...saved, ...op.value, updated_at: "2026-12-03T10:00:00Z" };
+    return { data: plain(saved), error: null };
+  });
+  const action = h.functions(["persistWorkChecklist", "persistLegacyChecklist", "checklistCompletedAtFromRow", "workChecklistFromRow"], {
+    user: { id: "user" }, authUserIdRef: { current: "user" }, currentWorkspaceId: () => null,
+    workspaceSchemaAvailable: false, initialDataReadyRef: { current: true }, supabase: db,
+  });
+  const result = await action.persistWorkChecklist(target, { nkvh: false, amovaInvoice: true }, () => true);
+  assert.equal(attempts, 2);
+  assert.equal(result.docsSent, true);
+  assert.equal(result.completedAt.docsSent, sentAt);
+  assert.equal(result.amovaInvoice, true);
+  assert.equal(result.nkvh, false);
+  assert.equal(result.completedAt.nkvh, undefined);
+});
+
+test("a missing workspace in a scoped installation cannot fall back to legacy writes", async () => {
+  const action = harness().functions(["persistWorkChecklist"], {
+    user: { id: "user" }, authUserIdRef: { current: "user" }, currentWorkspaceId: () => null,
+    workspaceSchemaAvailable: true, initialDataReadyRef: { current: true },
+    persistLegacyChecklist() { assert.fail("unexpected legacy write"); },
+  });
+  await assert.rejects(() => action.persistWorkChecklist({ id: "customer", activeAppointmentId: "work" }, { nkvh: true }, () => true), /munkaterületet/);
+});
+
+test("distinct concurrent changes survive when the older committed row arrives last", async () => {
+  const committed = deferred(), release = deferred();
+  const f = fixture({ afterCommit: async (_op, count) => {
+    if (count === 1) { committed.resolve(); await release.promise; }
+  } });
+  const actions = f.render();
+  const first = actions.toggleChecklist("nkvh");
+  await committed.promise;
+  await actions.markManualInvoice("combined");
+  const latest = f.state.checklist;
+  assert.equal(latest.nkvh, false);
+  assert.equal(latest.completedAt.nkvh, undefined);
+  assert.equal(latest.amovaInvoice, true);
+  assert.equal(latest.alinInvoice, true);
+  assert.equal(latest.revision, 2);
+  release.resolve();
+  await first;
+  assert.equal(f.state.checklist, latest);
+  assert.deepEqual(f.state.writes.map(op => op.args.p_patch), [{ nkvh: false }, { amovaInvoice: true, alinInvoice: true }]);
+});
+
+for (const mode of ["manual", "automatic"]) {
+  test(`${mode} completion updates only the original appointment after selecting a different work of the same customer`, async () => {
+    const gate = deferred();
+    const f = fixture({ afterCommit: () => gate.promise });
+    const first = f.run(mode);
+    await f.waitForWrite(first);
+    f.refs.selectedWorkKeyRef.current = `${f.customer.id}:other-appointment`;
+    const other = { ...f.state.checklist, amovaInvoice: true };
+    f.state.checklist = other;
+    f.state.cache = { ...f.state.cache, [f.refs.selectedWorkKeyRef.current]: other };
+    f.state.messages = [];
+    gate.resolve();
+    await first;
+    assert.equal(f.state.checklist, other);
+    assert.equal(f.state.cache[`${f.customer.id}:${f.customer.activeAppointmentId}`].alinInvoice, true);
+    assert.deepEqual(f.state.messages, []);
+  });
+}
 
 function assertUnchangedScope(f, expected) {
   assert.equal(f.state.checklist, expected.checklist);
@@ -139,13 +249,11 @@ for (const mode of ["manual", "automatic"]) {
         await action;
         assert.equal(f.state.writes.length, 1);
         const write = f.state.writes[0];
-        assert.equal(write.table, "work_checklists");
-        assert.equal(write.method, "upsert");
-        assert.equal(write.value.workspace_id, "workspace-A");
-        assert.equal(write.value.updated_by, "user-A");
-        assert.equal(write.value.customer_id, f.customer.id);
-        assert.equal(write.value.appointment_id, f.customer.activeAppointmentId);
-        assert.equal(write.value.alin_invoice, true);
+        assert.equal(write.name, "patch_work_checklist");
+        assert.equal(write.args.p_workspace_id, "workspace-A");
+        assert.equal(write.args.p_customer_id, f.customer.id);
+        assert.equal(write.args.p_appointment_id, f.customer.activeAppointmentId);
+        assert.deepEqual(write.args.p_patch, { alinInvoice: true });
         assert.equal(f.state.requests.length, mode === "manual" ? 0 : 1);
         assert.deepEqual(f.state.uiCalls, []);
         assertUnchangedScope(f, expected);
@@ -221,7 +329,7 @@ for (const mode of ["manual", "automatic"]) {
   test(`${mode} queued React checklist updaters cannot overwrite a newer session`, async () => {
     const f = fixture({ queueUi: true });
     await f.run(mode);
-    assert.equal(f.state.queued.length, 2);
+    assert.equal(f.state.queued.length, 1);
     const expected = f.changeScope(scopeChanges[2][1]);
     f.flushUi();
     assertUnchangedScope(f, expected);
@@ -244,7 +352,7 @@ for (const mode of ["manual", "automatic"]) {
     assert.equal(f.refs.pendingActionsRef.current.size, 0);
     await f.run(mode);
     assert.equal(f.state.writes.length, 2);
-    assert.equal(f.state.writes[1].value.customer_id, "current-customer");
+    assert.equal(f.state.writes[1].args.p_customer_id, "current-customer");
     assert.equal(f.state.checklist.alinInvoice, true);
     assert.equal(f.refs.pendingActionsRef.current.size, 0);
   });

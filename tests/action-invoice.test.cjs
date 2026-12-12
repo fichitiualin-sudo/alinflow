@@ -14,10 +14,11 @@ function fixture(options = {}) {
   const pendingActionsRef = { current: new Set() };
   const invoiceReceiptsRef = { current: new Map() };
   const state = { workspaceId: "synthetic-workspace", requests: [], confirmations: [], checklist: [], messages: [], busy: [], pending: [] };
-  const f = h.functions(["createInvoice", "markManualInvoice", "beginAction", "endAction"], {
+  const f = h.functions(["createInvoice", "markManualInvoice", "beginAction", "endAction", "workScopeKey"], {
     ...products, ...billing, selected: customer, quoteItems: customer.quoteItems,
     workspaceSettings, EMPTY_QUOTE_ITEMS: [], pendingActionsRef, invoiceReceiptsRef,
     currentWorkspaceId: () => state.workspaceId,
+    selectedWorkKeyRef: { current: `${customer.id}:${customer.activeAppointmentId}` },
     authUserIdRef: { current: "synthetic-user" }, authLoadGenerationRef: { current: 1 },
     ft: amount => `${amount} Ft`,
     navigator: { onLine: options.online !== false },

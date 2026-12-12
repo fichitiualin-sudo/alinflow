@@ -89,6 +89,10 @@ A `WorkReport` több rekordot enged ugyanahhoz az ügyfélhez. A szerelési és 
 }
 ```
 
+A `patch_work_checklist` az adott munkaterület, ügyfél és időpont módosított jelöléseit menti. A `checklist_revision` alapján a felület a legfrissebb mentést jeleníti meg. A szerver a visszaigazolt készülékszámlához az `amova_invoice`, a munkadíjhoz és a karbantartáshoz az `alin_invoice`, közös számlához mindkét jelölést rögzíti az eredeti munkán. A kézi számlázásnál a felhasználó jelölése a mérvadó.
+
+A felület kiadása előtt telepítsd az adatbázisos módosítást, majd ellenőrizd a jogosultságokat és a visszaigazolt számlák pipáit. [Migráció](sql/20261212_ATOMIC_WORK_CHECKLIST.sql) · [Csak olvasási ellenőrzés](sql/VERIFY_20261212_ATOMIC_WORK_CHECKLIST.sql)
+
 ## Supabase fő táblák
 
 ### Saját és karbantartásra átvett telepítések (2026-10-11)

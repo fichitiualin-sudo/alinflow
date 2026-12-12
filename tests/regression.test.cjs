@@ -277,21 +277,22 @@ test("A09: failed manual billing does not tick a box or report success", async (
   const f = h.functions(["markManualInvoice", "beginAction", "endAction", "setChecklistItem", "updateChecklistForCustomer", "persistWorkChecklist", "workScopeKey"], {
     ...base, ...billing, workspaceSettings, selected: customer,
     authUserIdRef: { current: base.user.id }, authLoadGenerationRef: { current: 1 },
+    selectedWorkKeyRef: { current: `${customer.id}:${customer.activeAppointmentId}` },
     pendingActionsRef, setPendingActions: noop, setInvoiceBusy: value => busy.push(value),
     navigator: { onLine: true },
     window: { confirm: () => { confirmations++; return true; } },
     effectiveChecklistFor: () => ({ alinInvoice: false }),
     setWorkChecklist: () => uiChanges++, setWorkChecklistsByCustomer: () => uiChanges++,
     setMessage: (value, nextTone) => { message = value; tone = nextTone; },
-    supabase: database(op => {
+    supabase: { rpc: async (name, args) => {
       writes++;
-      assert.equal(op.table, "work_checklists");
-      assert.equal(op.method, "upsert");
-      assert.equal(op.value.customer_id, customer.id);
-      assert.equal(op.value.appointment_id, customer.activeAppointmentId);
-      assert.equal(op.value.alin_invoice, true);
+      assert.equal(name, "patch_work_checklist");
+      assert.equal(args.p_workspace_id, "test-workspace");
+      assert.equal(args.p_customer_id, customer.id);
+      assert.equal(args.p_appointment_id, customer.activeAppointmentId);
+      assert.deepEqual(JSON.parse(JSON.stringify(args.p_patch)), { alinInvoice: true });
       return { error: { message: "offline" } };
-    }) });
+    } } });
   await f.markManualInvoice("maintenance");
   assert.equal(confirmations, 1);
   assert.equal(writes, 1);

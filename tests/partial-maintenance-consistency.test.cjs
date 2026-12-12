@@ -111,6 +111,7 @@ function guardedPage(options = {}) {
     selected, quoteItems: [item(1)], workReport: signed, workReportDeclaration: undefined,
     assertMaintenanceDeviceConsistency: check, customerInstallationWorks: () => [installation()],
     currentWorkspaceId: () => state.workspace, authUserIdRef: { current: "user" }, authLoadGenerationRef: { current: 1 },
+    selectedWorkKeyRef: { current: `${selected.id}:${selected.activeAppointmentId}` },
     pendingActionsRef: { current: new Set() }, invoiceReceiptsRef: { current: new Map() }, workReportReceiptsRef: { current: new Map() },
     workReportLoadBlocked: false, savedReportFor: () => signed,
     workspaceSettings: h.load("src/lib/alinflow/workspace-settings.ts").defaultWorkspaceSettings(null),
@@ -132,7 +133,7 @@ function guardedPage(options = {}) {
       throw Error(`Unexpected table ${op.table}`);
     }),
   };
-  return { ...h.functions(["assertMaintenanceSelectionSaved", "saveWorkReport", "markInstallationDone", "createInvoice"], context), selected, state, context };
+  return { ...h.functions(["assertMaintenanceSelectionSaved", "saveWorkReport", "markInstallationDone", "createInvoice", "workScopeKey"], context), selected, state, context };
 }
 
 test("page consistency guard reads scoped current appointment, links and persisted quote before accepting", async () => {

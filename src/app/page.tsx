@@ -261,6 +261,14 @@ type WorkActionDates = {
 
 type QuickAppointmentCustomerMode = "new" | "existing";
 
+type ChecklistPatch = Partial<Record<WorkChecklistItemKey, boolean>>;
+type StoredWorkChecklist = WorkChecklistState & { revision: number; updatedAt: string };
+
+function isNewerChecklist(row: StoredWorkChecklist, previous?: StoredWorkChecklist) {
+  if (!previous) return true;
+  return row.revision === previous.revision ? row.updatedAt >= previous.updatedAt : row.revision > previous.revision;
+}
+
 type QuickAppointmentDraft = {
   date: string;
   time: string;
@@ -525,7 +533,7 @@ function HomeContent() {
   const customerEditSnapshotRef = useRef<Customer | null>(null);
   const workReportReceiptsRef = useRef(new Map<string, {
     customer: Customer; sentAt: string; documents: "work_report" | "purchase_declaration" | "both";
-    workReportId?: string | null; purchaseDeclarationIds: string[]; checklist?: Partial<WorkChecklistState>;
+    workReportId?: string | null; purchaseDeclarationIds: string[]; checklist?: ChecklistPatch;
   }>());
   const [workFocusTarget,setWorkFocusTarget] = useState<"close-actions" | null>(null);
   const [maintenanceMapGeocodingBusy,setMaintenanceMapGeocodingBusy] = useState(false);
@@ -574,7 +582,7 @@ function HomeContent() {
   const [purchaseDeclarationItemKeys,setPurchaseDeclarationItemKeys] = useState<string[]>([]);
   const [workReportDeclaration,setWorkReportDeclaration] = useState<PurchaseDeclaration | undefined>();
   const [workReportDeclarationItems,setWorkReportDeclarationItems] = useState<QuoteItem[]>([]);
-  const [workChecklistsByCustomer,setWorkChecklistsByCustomer] = useState<Record<string, WorkChecklistState>>({});
+  const [workChecklistsByCustomer,setWorkChecklistsByCustomer] = useState<Record<string, StoredWorkChecklist>>({});
   const [detailDataLoadedByCustomer,setDetailDataLoadedByCustomer] = useState<Record<string, boolean>>({});
   const [detailDataLoadingByCustomer,setDetailDataLoadingByCustomer] = useState<Record<string, boolean>>({});
   const [documentPreviewType,setDocumentPreviewType] = useState<DocumentPreviewType>("work_report");
@@ -610,6 +618,8 @@ function HomeContent() {
   const currentViewRef = useRef<View>(view);
   const selectedCustomerIdRef = useRef(selected.id);
   selectedCustomerIdRef.current = selected.id;
+  const selectedWorkKeyRef = useRef(workScopeKey(selected));
+  selectedWorkKeyRef.current = workScopeKey(selected);
   const viewHistoryRef = useRef<View[]>([]);
   const maintenanceReturnRef = useRef<Customer | null>(null);
   const loadedUserIdRef = useRef<string | null>(null);
@@ -987,9 +997,14 @@ function HomeContent() {
   useEffect(() => {
     if (!user || !initialDataReady) return;
     if (["lead", "quote", "quotePreview", "schedule", "work", "workReport", "documentPreview"].includes(view) && selected.id) {
-      void loadCustomerDetailData([selected.id]);
+      if (view === "work" && selected.activeAppointmentId &&
+        (detailDataLoadedRef.current[selected.id] || detailDataLoadingRef.current[selected.id])) {
+        void refreshWorkChecklist(selected);
+      } else {
+        void loadCustomerDetailData([selected.id]);
+      }
     }
-  }, [user?.id, initialDataReady, view, selected.id]);
+  }, [user?.id, initialDataReady, view, selected.id, selected.activeAppointmentId]);
 
   useEffect(() => {
     if (!user || !initialDataReady || view !== "documents") return;
@@ -1429,7 +1444,7 @@ function HomeContent() {
     setScheduleAppointmentType(normalizeAppointmentType(activeDraft?.scheduleAppointmentType || customerToOpen.appointmentType));
     setWorkReport(emptyWorkReport(customerToOpen));
     setWorkChecklist(effectiveChecklistFor(customerToOpen));
-    if (customerToOpen.id) void loadCustomerDetailData([customerToOpen.id]);
+    if (customerToOpen.id && v !== "work") void loadCustomerDetailData([customerToOpen.id]);
     setEditCustomer(activeDraft?.editCustomer ?? false);
     setAllowWorkResourceEdit(activeDraft?.allowWorkResourceEdit ?? false);
     navigateToView(v);
@@ -2267,6 +2282,33 @@ function HomeContent() {
     setDetailDataLoadingByCustomer((prev) => isCurrent() ? { ...prev, ...loadingPatch } : prev);
   }
 
+  async function refreshWorkChecklist(customer: Customer) {
+    const workspaceId = currentWorkspaceId();
+    const userId = user?.id;
+    const generation = authLoadGenerationRef.current;
+    if (!userId || !customer.activeAppointmentId || authUserIdRef.current !== userId) return;
+    const isCurrent = () => currentWorkspaceId() === workspaceId && authUserIdRef.current === userId
+      && authLoadGenerationRef.current === generation;
+    const key = workScopeKey(customer);
+    try {
+      const { data, error } = await workspaceQuery(supabase.from("work_checklists").select("*")
+        .eq("customer_id", customer.id).eq("appointment_id", customer.activeAppointmentId)).maybeSingle();
+      if (!isCurrent()) return;
+      if (error) throw error;
+      const saved = data && workChecklistFromRow(data);
+      setWorkChecklistsByCustomer((prev) => {
+        if (!isCurrent()) return prev;
+        if (saved) return isNewerChecklist(saved, prev[key]) ? { ...prev, [key]: saved } : prev;
+        if (!prev[key] || prev[key] !== workChecklistsByCustomer[key]) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    } catch (error: any) {
+      if (isCurrent() && selectedWorkKeyRef.current === key) setMessage(`Az ellenőrzőlista nem frissült: ${error.message}`, "warning");
+    }
+  }
+
   async function loadCustomerDetailData(customerIds: string[], options: { force?: boolean } = {}) {
     const userId = user?.id;
     const workspaceId = currentWorkspaceId();
@@ -2303,7 +2345,7 @@ function HomeContent() {
       const loadedMaintenanceReports: Record<string, WorkReport[]> = Object.fromEntries(idsToLoad.map((id) => [id, [] as WorkReport[]]));
       const loadedDocuments: Record<string, DocumentRecord[]> = Object.fromEntries(idsToLoad.map((id) => [id, [] as DocumentRecord[]]));
       const loadedPurchaseDeclarations: Record<string, PurchaseDeclaration[]> = Object.fromEntries(idsToLoad.map((id) => [id, [] as PurchaseDeclaration[]]));
-      const loadedChecklists: Record<string, WorkChecklistState> = {};
+      const loadedChecklists: Record<string, StoredWorkChecklist> = {};
 
       (workReportResult.data || []).forEach((row: any) => {
         if (!row.customer_id || !idSet.has(row.customer_id)) return;
@@ -2374,12 +2416,13 @@ function HomeContent() {
       setWorkChecklistsByCustomer((prev) => {
         if (!isCurrent()) return prev;
         const next = { ...prev };
-        idsToLoad.forEach((id) => {
-          Object.keys(next).forEach((key) => {
-            if (key === id || key.startsWith(`${id}:`)) delete next[key];
-          });
-        });
-        return { ...next, ...loadedChecklists };
+        for (const [key, row] of Object.entries(prev)) {
+          if (idSet.has(key.split(":")[0]) && !loadedChecklists[key] && row === workChecklistsByCustomer[key]) delete next[key];
+        }
+        for (const [key, row] of Object.entries(loadedChecklists)) {
+          if (isNewerChecklist(row, prev[key])) next[key] = row;
+        }
+        return next;
       });
 
       setCustomers((prev) => isCurrent() ? prev.map((customer) => (
@@ -4093,42 +4136,75 @@ function HomeContent() {
   }
 
 
-  async function persistWorkChecklist(customer: Customer, checklist: WorkChecklistState) {
-    if (!customer.id || !user) throw new Error("A mentéshez jelentkezz be és válassz ügyfelet.");
-    if (!customer.activeAppointmentId) throw new Error("Az ellenőrzőlistához mentett időpont szükséges.");
-    const payload = withWorkspace({
-      customer_id: customer.id, appointment_id: customer.activeAppointmentId,
-      worksheet: checklist.worksheet, signature: checklist.signature,
-      purchase_declaration: checklist.purchaseDeclaration, alin_invoice: checklist.alinInvoice,
-      amova_invoice: checklist.amovaInvoice, nkvh: checklist.nkvh, docs_sent: checklist.docsSent,
-      updated_by: user.id, completed_at: checklist.completedAt || {},
-    });
-    const { error } = await supabase.from("work_checklists").upsert(payload, {
-      onConflict: workspaceOnConflict("workspace_id,customer_id,appointment_id", "customer_id,appointment_id"),
-    });
-    if (error) throw new Error(`Az ellenőrzőlista nem mentődött: ${error.message}`);
+  async function persistLegacyChecklist(customer: Customer, patch: ChecklistPatch, isCurrent: () => boolean) {
+    const columns: Record<WorkChecklistItemKey, string> = {
+      worksheet: "worksheet", signature: "signature", purchaseDeclaration: "purchase_declaration",
+      alinInvoice: "alin_invoice", amovaInvoice: "amova_invoice", nkvh: "nkvh", docsSent: "docs_sent",
+    };
+    const scoped = (query: any) => query.eq("customer_id", customer.id).eq("appointment_id", customer.activeAppointmentId);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (!isCurrent()) throw new Error("A bejelentkezés megváltozott.");
+      const { data: row, error } = await scoped(supabase.from("work_checklists").select("*")).maybeSingle();
+      if (error) throw error;
+      if (!isCurrent()) throw new Error("A bejelentkezés megváltozott.");
+      const completedAt = checklistCompletedAtFromRow(row);
+      const fields: Record<string, boolean> = {};
+      for (const key of Object.keys(patch) as WorkChecklistItemKey[]) {
+        const value = patch[key];
+        if (typeof value !== "boolean") continue;
+        fields[columns[key]] = value;
+        if (value) completedAt[key] ||= new Date().toISOString();
+        else delete completedAt[key];
+      }
+      const changes = { ...fields, completed_at: completedAt, updated_by: user!.id };
+      if (!row) {
+        const inserted = await supabase.from("work_checklists").insert({
+          ...changes, customer_id: customer.id, appointment_id: customer.activeAppointmentId,
+        }).select("*").single();
+        if (inserted.error?.code === "23505") continue;
+        if (inserted.error) throw inserted.error;
+        return inserted.data;
+      }
+      const update = scoped(supabase.from("work_checklists").update(changes));
+      const matched = row.updated_at == null ? update.is("updated_at", null) : update.eq("updated_at", row.updated_at);
+      const updated = await matched.select("*").maybeSingle();
+      if (updated.error) throw updated.error;
+      if (updated.data) return updated.data;
+    }
+    throw new Error("A munkalapot közben más is módosította. Frissítsd, majd próbáld újra.");
   }
 
-  async function updateChecklistForCustomer(customer: Customer, patch: Partial<WorkChecklistState>) {
+  async function persistWorkChecklist(customer: Customer, patch: ChecklistPatch, isCurrent: () => boolean) {
+    if (!customer.id || !user) throw new Error("A mentéshez jelentkezz be és válassz ügyfelet.");
+    if (!customer.activeAppointmentId) throw new Error("Az ellenőrzőlistához mentett időpont szükséges.");
+    if (!isCurrent() || authUserIdRef.current !== user.id) throw new Error("A bejelentkezés megváltozott.");
+    const workspaceId = currentWorkspaceId();
+    if (!workspaceId) {
+      if (workspaceSchemaAvailable || !initialDataReadyRef.current) throw new Error("A mentéshez nyisd meg a munkaterületet.");
+      return workChecklistFromRow(await persistLegacyChecklist(customer, patch, isCurrent));
+    }
+    const { data, error } = await supabase.rpc("patch_work_checklist", {
+      p_workspace_id: workspaceId, p_customer_id: customer.id,
+      p_appointment_id: customer.activeAppointmentId, p_patch: patch,
+    });
+    if (error) throw new Error(`Az ellenőrzőlista nem mentődött: ${error.message}`);
+    if (!data || data.workspace_id !== workspaceId || data.customer_id !== customer.id
+      || data.appointment_id !== customer.activeAppointmentId || !Number.isSafeInteger(data.checklist_revision)) {
+      throw new Error("A munkalap mentéséről nem érkezett visszaigazolás.");
+    }
+    return workChecklistFromRow(data);
+  }
+
+  async function updateChecklistForCustomer(customer: Customer, patch: ChecklistPatch) {
     const workspaceId = currentWorkspaceId();
     const userId = authUserIdRef.current;
     const generation = authLoadGenerationRef.current;
     const isCurrent = () => currentWorkspaceId() === workspaceId && authUserIdRef.current === userId
       && authLoadGenerationRef.current === generation;
-    const base = effectiveChecklistFor(customer);
-    const completedAt: WorkChecklistCompletedAt = { ...(base.completedAt || {}) };
-    (["worksheet", "signature", "purchaseDeclaration", "alinInvoice", "amovaInvoice", "nkvh", "docsSent"] as WorkChecklistItemKey[]).forEach((key) => {
-      const value = patch[key];
-      if (typeof value !== "boolean") return;
-      if (value) completedAt[key] = completedAt[key] || new Date().toISOString();
-      else delete completedAt[key];
-    });
-    const next: WorkChecklistState = { ...base, ...patch, completedAt };
-    await persistWorkChecklist(customer, next);
-    if (!isCurrent()) return next;
-    setWorkChecklist((prev) => isCurrent() ? next : prev);
-    setWorkChecklistsByCustomer((prev) => isCurrent() ? { ...prev, [workScopeKey(customer)]: next } : prev);
-    return next;
+    const key = workScopeKey(customer);
+    const saved = await persistWorkChecklist(customer, patch, isCurrent);
+    if (!isCurrent()) return;
+    setWorkChecklistsByCustomer((prev) => isCurrent() && isNewerChecklist(saved, prev[key]) ? { ...prev, [key]: saved } : prev);
   }
 
   async function toggleChecklist(key: WorkChecklistItemKey) {
@@ -4136,7 +4212,7 @@ function HomeContent() {
     const userId = authUserIdRef.current;
     const generation = authLoadGenerationRef.current;
     const isCurrent = () => currentWorkspaceId() === workspaceId && authUserIdRef.current === userId
-      && authLoadGenerationRef.current === generation;
+      && authLoadGenerationRef.current === generation && selectedWorkKeyRef.current === workScopeKey(selected);
     const base = selected.id ? effectiveChecklistFor(selected) : workChecklist;
     if ((key === "worksheet" || key === "purchaseDeclaration") && !base.signature) {
       setMessage("A munkalap és a vásárlási nyilatkozat csak ügyfélaláírás után jelölhető elkészültként.");
@@ -4158,11 +4234,10 @@ function HomeContent() {
       return;
     }
 
-    if (base[key] === value) return;
-    const next = { [key]: value } as Partial<WorkChecklistState>;
     if (selected.id) {
-      await updateChecklistForCustomer(selected, next);
+      await updateChecklistForCustomer(selected, { [key]: value });
     } else {
+      if (base[key] === value) return;
       const completedAt: WorkChecklistCompletedAt = { ...(base.completedAt || {}) };
       if (value) completedAt[key] = completedAt[key] || new Date().toISOString();
       else delete completedAt[key];
@@ -4184,7 +4259,7 @@ function HomeContent() {
     const userId = authUserIdRef.current;
     const generation = authLoadGenerationRef.current;
     const isCurrent = () => currentWorkspaceId() === workspaceId && authUserIdRef.current === userId
-      && authLoadGenerationRef.current === generation;
+      && authLoadGenerationRef.current === generation && selectedWorkKeyRef.current === workScopeKey(selected);
     setInvoiceBusy(kind);
     setMessage("A kézi számlázás állapotának mentése...", "pending");
     try {
@@ -4228,6 +4303,7 @@ function HomeContent() {
     const generation = authLoadGenerationRef.current;
     const isCurrent = () => currentWorkspaceId() === workspaceId && authUserIdRef.current === userId
       && authLoadGenerationRef.current === generation;
+    const isSelectedWork = () => isCurrent() && selectedWorkKeyRef.current === workScopeKey(selected);
     const receiptKey = `${workspaceId}:${selected.id}:${selected.activeAppointmentId}:${kind}`;
     let receipt = invoiceReceiptsRef.current.get(receiptKey);
     const confirmed = receipt || window.confirm(`${label} számla létrehozása ${ft(Math.round(amount))} összeggel, fizetési mód: ${billingPaymentMethodLabel(paymentMethod)}${shouldSendEmail ? ", emailküldéssel" : ""}?`);
@@ -4239,7 +4315,7 @@ function HomeContent() {
     try {
       if (!receipt) {
       if (selected.appointmentType === "maintenance") await assertMaintenanceSelectionSaved(selected, invoiceQuoteItems);
-      if (!isCurrent()) return;
+      if (!isSelectedWork()) return;
       const response = await authenticatedFetch("/api/create-invoice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -4275,9 +4351,9 @@ function HomeContent() {
       }
       if (!isCurrent()) return;
       invoiceReceiptsRef.current.delete(receiptKey);
-      setMessage(`${label} számla elkészült ✅${receipt.invoiceNumber ? ` Számlaszám: ${receipt.invoiceNumber}` : ""}${receipt.emailSent ? " Emailben elküldve." : ""}`);
+      if (isSelectedWork()) setMessage(`${label} számla elkészült ✅${receipt.invoiceNumber ? ` Számlaszám: ${receipt.invoiceNumber}` : ""}${receipt.emailSent ? " Emailben elküldve." : ""}`);
     } catch (error: any) {
-      if (isCurrent()) setMessage(receipt ? `A számla elkészült${receipt.invoiceNumber ? ` (${receipt.invoiceNumber})` : ""}, de az ellenőrzőlista mentése nem sikerült: ${error.message} Újrapróbáláskor csak az állapotot mentjük.`
+      if (isSelectedWork()) setMessage(receipt ? `A számla elkészült${receipt.invoiceNumber ? ` (${receipt.invoiceNumber})` : ""}, de az ellenőrzőlista mentése nem sikerült: ${error.message} Újrapróbáláskor csak az állapotot mentjük.`
         : `Számlázási hiba: ${error.message}`, receipt ? "warning" : "error");
     } finally {
       setInvoiceBusy(null);
@@ -5959,8 +6035,10 @@ function HomeContent() {
     ) as WorkChecklistCompletedAt;
   }
 
-  function workChecklistFromRow(row: any): WorkChecklistState {
+  function workChecklistFromRow(row: any): StoredWorkChecklist {
     return {
+      revision: Number(row.checklist_revision || 0),
+      updatedAt: String(row.updated_at || ""),
       worksheet: Boolean(row.worksheet),
       signature: Boolean(row.signature),
       purchaseDeclaration: Boolean(row.purchase_declaration),
@@ -6789,7 +6867,7 @@ function HomeContent() {
           worksheet: hasSignedReport,
           ...(isInstallationReport ? { purchaseDeclaration: hasSignedReport } : {}),
           signature: hasSignedReport,
-          docsSent: Boolean(sendEmail && hasSignedReport),
+          ...(sendEmail && hasSignedReport ? { docsSent: true } : {}),
         });
         if (currentWorkspaceId() !== workspaceId) return;
       }
