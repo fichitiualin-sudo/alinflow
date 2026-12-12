@@ -4110,6 +4110,11 @@ function HomeContent() {
   }
 
   async function updateChecklistForCustomer(customer: Customer, patch: Partial<WorkChecklistState>) {
+    const workspaceId = currentWorkspaceId();
+    const userId = authUserIdRef.current;
+    const generation = authLoadGenerationRef.current;
+    const isCurrent = () => currentWorkspaceId() === workspaceId && authUserIdRef.current === userId
+      && authLoadGenerationRef.current === generation;
     const base = effectiveChecklistFor(customer);
     const completedAt: WorkChecklistCompletedAt = { ...(base.completedAt || {}) };
     (["worksheet", "signature", "purchaseDeclaration", "alinInvoice", "amovaInvoice", "nkvh", "docsSent"] as WorkChecklistItemKey[]).forEach((key) => {
@@ -4120,12 +4125,18 @@ function HomeContent() {
     });
     const next: WorkChecklistState = { ...base, ...patch, completedAt };
     await persistWorkChecklist(customer, next);
-    setWorkChecklist(next);
-    setWorkChecklistsByCustomer((prev) => ({ ...prev, [workScopeKey(customer)]: next }));
+    if (!isCurrent()) return next;
+    setWorkChecklist((prev) => isCurrent() ? next : prev);
+    setWorkChecklistsByCustomer((prev) => isCurrent() ? { ...prev, [workScopeKey(customer)]: next } : prev);
     return next;
   }
 
   async function toggleChecklist(key: WorkChecklistItemKey) {
+    const workspaceId = currentWorkspaceId();
+    const userId = authUserIdRef.current;
+    const generation = authLoadGenerationRef.current;
+    const isCurrent = () => currentWorkspaceId() === workspaceId && authUserIdRef.current === userId
+      && authLoadGenerationRef.current === generation;
     const base = selected.id ? effectiveChecklistFor(selected) : workChecklist;
     if ((key === "worksheet" || key === "purchaseDeclaration") && !base.signature) {
       setMessage("A munkalap és a vásárlási nyilatkozat csak ügyfélaláírás után jelölhető elkészültként.");
@@ -4134,9 +4145,9 @@ function HomeContent() {
 
     try {
       await updateChecklistForCustomer(selected, { [key]: !base[key] });
-      setMessage("Ellenőrzőlista mentve ✅");
+      if (isCurrent()) setMessage("Ellenőrzőlista mentve ✅");
     } catch (error: any) {
-      setMessage(error.message);
+      if (isCurrent()) setMessage(error.message);
     }
   }
 
@@ -4170,6 +4181,10 @@ function HomeContent() {
     if (!window.confirm(`${label}: a számlát már kiállítottad az AlinFlow-n kívül? Csak meglévő számlát jelölj készre; ez a művelet nem készít számlát.`)) return;
     if (!beginAction("invoice")) return;
     const workspaceId = currentWorkspaceId();
+    const userId = authUserIdRef.current;
+    const generation = authLoadGenerationRef.current;
+    const isCurrent = () => currentWorkspaceId() === workspaceId && authUserIdRef.current === userId
+      && authLoadGenerationRef.current === generation;
     setInvoiceBusy(kind);
     setMessage("A kézi számlázás állapotának mentése...", "pending");
     try {
@@ -4179,9 +4194,9 @@ function HomeContent() {
         await setChecklistItem(kind === "device" ? "amovaInvoice" : "alinInvoice", true);
       }
 
-      if (currentWorkspaceId() === workspaceId) setMessage("Kézi számlázás készre jelölve.");
+      if (isCurrent()) setMessage("Kézi számlázás készre jelölve.");
     } catch (error: any) {
-      if (currentWorkspaceId() === workspaceId) setMessage(`A kézi számlázás készre jelölése nem mentődött: ${error.message}`, "error");
+      if (isCurrent()) setMessage(`A kézi számlázás készre jelölése nem mentődött: ${error.message}`, "error");
     } finally {
       setInvoiceBusy(null);
       endAction("invoice");
@@ -4209,6 +4224,10 @@ function HomeContent() {
     const billingConfig = billingUiConfig(workspaceSettings);
     const label = billingKindLabel(kind, billingConfig);
     const workspaceId = currentWorkspaceId();
+    const userId = authUserIdRef.current;
+    const generation = authLoadGenerationRef.current;
+    const isCurrent = () => currentWorkspaceId() === workspaceId && authUserIdRef.current === userId
+      && authLoadGenerationRef.current === generation;
     const receiptKey = `${workspaceId}:${selected.id}:${selected.activeAppointmentId}:${kind}`;
     let receipt = invoiceReceiptsRef.current.get(receiptKey);
     const confirmed = receipt || window.confirm(`${label} számla létrehozása ${ft(Math.round(amount))} összeggel, fizetési mód: ${billingPaymentMethodLabel(paymentMethod)}${shouldSendEmail ? ", emailküldéssel" : ""}?`);
@@ -4220,6 +4239,7 @@ function HomeContent() {
     try {
       if (!receipt) {
       if (selected.appointmentType === "maintenance") await assertMaintenanceSelectionSaved(selected, invoiceQuoteItems);
+      if (!isCurrent()) return;
       const response = await authenticatedFetch("/api/create-invoice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -4238,26 +4258,26 @@ function HomeContent() {
           customer: selected,
           quoteItems: invoiceQuoteItems,
         }),
-      }, workspaceId || undefined);
+      }, workspaceId || undefined, { userId, generation });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || result?.ok !== true) throw new Error(result?.error || "A Számlázz.hu számlakészítés sikertelen.");
       const invoiceNumber = typeof result.invoiceNumber === "string" ? result.invoiceNumber.trim() : "";
       if (!invoiceNumber) throw new Error("Nem érkezett visszaigazolt számlaszám. A számlát nem jelöltük készre; ellenőrizd a Számlázz.hu-fiókban.");
-        if (currentWorkspaceId() !== workspaceId) return;
+        if (!isCurrent()) return;
         receipt = { invoiceNumber, emailSent: result.emailSent };
         invoiceReceiptsRef.current.set(receiptKey, receipt);
       }
-      if (currentWorkspaceId() !== workspaceId) return;
+      if (!isCurrent()) return;
       if (kind === "combined") {
         await updateChecklistForCustomer(selected, { amovaInvoice: true, alinInvoice: true });
       } else {
         await setChecklistItem(kind === "device" ? "amovaInvoice" : "alinInvoice", true);
       }
+      if (!isCurrent()) return;
       invoiceReceiptsRef.current.delete(receiptKey);
-      if (currentWorkspaceId() !== workspaceId) return;
       setMessage(`${label} számla elkészült ✅${receipt.invoiceNumber ? ` Számlaszám: ${receipt.invoiceNumber}` : ""}${receipt.emailSent ? " Emailben elküldve." : ""}`);
     } catch (error: any) {
-      if (currentWorkspaceId() === workspaceId) setMessage(receipt ? `A számla elkészült${receipt.invoiceNumber ? ` (${receipt.invoiceNumber})` : ""}, de az ellenőrzőlista mentése nem sikerült: ${error.message} Újrapróbáláskor csak az állapotot mentjük.`
+      if (isCurrent()) setMessage(receipt ? `A számla elkészült${receipt.invoiceNumber ? ` (${receipt.invoiceNumber})` : ""}, de az ellenőrzőlista mentése nem sikerült: ${error.message} Újrapróbáláskor csak az állapotot mentjük.`
         : `Számlázási hiba: ${error.message}`, receipt ? "warning" : "error");
     } finally {
       setInvoiceBusy(null);
@@ -5423,8 +5443,14 @@ function HomeContent() {
   }
 
 
-  async function authenticatedFetch(url: string, init: RequestInit, expectedWorkspaceId?: string) {
+  async function authenticatedFetch(url: string, init: RequestInit, expectedWorkspaceId?: string, expectedAuth?: { userId: string | null; generation: number }) {
+    const isCurrent = () => !expectedAuth || (authUserIdRef.current === expectedAuth.userId
+      && authLoadGenerationRef.current === expectedAuth.generation);
+    if (!isCurrent()) throw new Error("A bejelentkezés megváltozott. A küldés leállt.");
     const { data, error } = await supabase.auth.getSession();
+    if (!isCurrent() || (expectedAuth && data.session && data.session.user.id !== expectedAuth.userId)) {
+      throw new Error("A bejelentkezés megváltozott. A küldés leállt.");
+    }
     const workspaceId = currentWorkspaceId();
     if (expectedWorkspaceId && workspaceId !== expectedWorkspaceId) throw new Error("A munkaterület megváltozott. A küldés leállt.");
     if (error || !data.session?.access_token || !workspaceId) throw new Error("A művelethez jelentkezz be és válassz munkaterületet.");

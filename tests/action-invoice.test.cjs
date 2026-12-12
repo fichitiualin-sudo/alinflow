@@ -18,6 +18,7 @@ function fixture(options = {}) {
     ...products, ...billing, selected: customer, quoteItems: customer.quoteItems,
     workspaceSettings, EMPTY_QUOTE_ITEMS: [], pendingActionsRef, invoiceReceiptsRef,
     currentWorkspaceId: () => state.workspaceId,
+    authUserIdRef: { current: "synthetic-user" }, authLoadGenerationRef: { current: 1 },
     ft: amount => `${amount} Ft`,
     navigator: { onLine: options.online !== false },
     window: { confirm(message) { state.confirmations.push(message); return options.confirm !== false; } },
