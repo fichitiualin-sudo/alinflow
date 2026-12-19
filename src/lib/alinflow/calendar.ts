@@ -10,6 +10,31 @@ export function weekStart(d: Date) {
   return x;
 }
 
+export function stepCalendarDate(date: Date, mode: CalendarMode, direction: number) {
+  const next = new Date(date);
+  if (mode === "week") next.setDate(next.getDate() + 7 * direction);
+  else {
+    // Setting the month while still on the 31st can skip all of February.
+    next.setMonth(next.getMonth() + direction, 1);
+    const last = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+    next.setDate(Math.min(date.getDate(), last));
+  }
+  return next;
+}
+
+export function calendarDays(mode: CalendarMode, date: Date) {
+  const month = mode === "month";
+  const first = month ? new Date(date.getFullYear(), date.getMonth(), 1) : date;
+  const start = weekStart(first);
+  const last = new Date(date.getFullYear(), date.getMonth() + 1, 0);
+  const count = month ? Math.ceil(((first.getDay() + 6) % 7 + last.getDate()) / 7) * 7 : 7;
+  return Array.from({ length: count }, (_, index) => {
+    const d = new Date(start);
+    d.setDate(start.getDate() + index);
+    return { d, current: !month || d.getMonth() === date.getMonth() };
+  });
+}
+
 export function calLabel(mode: CalendarMode, d: Date) {
   if (mode === "month") return `${d.getFullYear()}. ${pad(d.getMonth() + 1)}`;
   const a = weekStart(d);

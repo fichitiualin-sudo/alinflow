@@ -144,6 +144,8 @@ export function WorkdayPanel({ jobs, date, onDate, onOpen, onNew, onHistory, onS
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, []);
   const day = iso(date), today = iso(now);
+  // The full calendar can also select a new date outside this panel.
+  useEffect(() => { setFocus(""); setQuery(""); }, [day]);
   const week = useMemo(() => workWeek(date, jobs), [date, jobs]);
   const rows = useMemo(() => workdayRows(jobs, day, query), [jobs, day, query]);
   const overdue = useMemo(() => outstandingVisits(jobs, today), [jobs, today]);

@@ -126,6 +126,7 @@ import {
   sortCustomersBySchedule,
 } from "@/lib/alinflow/schedule";
 import { Calendar } from "@/components/alinflow/CalendarPanel";
+import { stepCalendarDate } from "@/lib/alinflow/calendar";
 import { WarehousePanel } from "@/components/alinflow/WarehousePanel";
 import { acceptedInstallationItem, unresolvedInstallationChoice } from "@/lib/alinflow/products";
 import { AllWorkReportsDocument, AppointmentConfirmationDocument, PurchaseDeclarationDocument, QuoteDocument, WorkReportDocument } from "@/components/alinflow/DocumentPreviewDocuments";
@@ -4729,9 +4730,7 @@ function HomeContent() {
     return true;
   }
   function step(d:number) {
-    const n = new Date(calDate);
-    if (mode==="week") n.setDate(n.getDate()+d*7); else n.setMonth(n.getMonth()+d);
-    setCalDate(n);
+    setCalDate(current => stepCalendarDate(current, mode, d));
   }
   function addExtraQuoteItem() { setQuoteItems(prev=>[...prev, { productId: "", customName: "", customPrice: 0, customInstallPrice: 0, quantity: 1, isManual: true, itemType: "extra" }]); }
   async function saveSchedule(choiceIndex?: number) {
@@ -8286,10 +8285,15 @@ function HomeContent() {
         stockOf={stockOf} reservedForProduct={reservedForProduct} onSelect={openTask}/>
 
       <section className="grid items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(360px,430px)] 2xl:grid-cols-[minmax(0,2.25fr)_minmax(380px,460px)]">
-        <div id="teljes-naptar" className="min-w-0 space-y-6">
-        <Calendar workspaceId={activeWorkspace?.id} userId={user.id} mode={mode} date={calDate} customers={calendarCustomers} onMode={setMode} onStep={step} onOpen={c=>openCustomer(c,"work")} onCreate={openQuickAppointment} googleCalendar={googleCalendar.status} googleCalendarError={googleCalendar.error} managedCalendarAppointmentIds={managedCalendarAppointmentIds} manualCalendarEmail={workspaceSettings.companyProfile.manualCalendarEmail}/>
-          <div className="hidden xl:block">{renderDashboardLeadsPanel()}</div>
+        <div id="teljes-naptar" className={classicDashboard ? "min-w-0 space-y-6" : "col-span-full min-w-0"}>
+          <Calendar workspaceId={activeWorkspace?.id} userId={user.id} mode={mode} date={calDate} customers={calendarCustomers}
+            onMode={setMode} onStep={step} onBrowse={classicDashboard ? undefined : setCalDate} loading={dataLoading}
+            onOpen={c=>openCustomer(c,"work")} onCreate={openQuickAppointment} googleCalendar={googleCalendar.status}
+            googleCalendarError={googleCalendar.error} managedCalendarAppointmentIds={managedCalendarAppointmentIds}
+            manualCalendarEmail={workspaceSettings.companyProfile.manualCalendarEmail}/>
+          {classicDashboard && <div className="hidden xl:block">{renderDashboardLeadsPanel()}</div>}
         </div>
+        {!classicDashboard && <div className="hidden min-w-0 xl:block">{renderDashboardLeadsPanel()}</div>}
         <aside id="ugyfelkereso" className="min-w-0 space-y-6 xl:sticky xl:top-6">
           {renderCustomerSearchPanel()}
           {renderDraftNoticePanel()}
