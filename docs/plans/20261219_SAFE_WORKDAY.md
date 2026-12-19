@@ -6,8 +6,8 @@ A december 19-i áttekintés 14 pontjának megvalósítása külön helyi ágon.
 ## Jelenlegi működés
 A page.tsx koordinálja az időpontokat, ajánlatokat, készletet, dokumentumokat és a beállításokat. Több művelet a böngésző korábban betöltött adataira vagy az ügyfél fő munkájára támaszkodik.
 
-## Megváltoztathatatlan szabályok
-Nincs éles írás, automatikus lezárás, adatjavítás, küldés, telepítés vagy feltöltés. A korábbi munkákat, aláírásokat, ajánlatokat, nyugtákat, kézi árakat és időpontokat meg kell őrizni. Az adatok munkaterületenként maradnak elkülönítve. Elavult vagy hiányzó adatot nem tekintünk nullának.
+## Az előkészítés szabályai
+A helyi kipróbálás során nincs éles írás, automatikus lezárás, adatjavítás, küldés, telepítés vagy feltöltés. A korábbi munkákat, aláírásokat, ajánlatokat, nyugtákat, kézi árakat és időpontokat meg kell őrizni. Az adatok munkaterületenként maradnak elkülönítve. Elavult vagy hiányzó adatot nem tekintünk nullának.
 
 ## Adatmodell
 A változások visszafelé olvashatóak. A szükséges szerveroldali védelem külön, ismételhető helyi SQL-ben készül. A régi rekordokat nem töltjük vissza találgatással. Semmilyen éles sémamódosítás nem fut.
@@ -46,7 +46,7 @@ A kiinduló verzió a 47f6528 commit. A külön ág elhagyása nem érinti az er
 
 ## Kiadás előtti adatvédelem
 
-Ez helyi fejlesztői változat. Az éles adatbázison egyik SQL sem futott. Új környezeti változó nem kell. Az új alkalmazáskód kiadását az adatbázisrésszel össze kell hangolni.
+Új környezeti változó nem kell. Az új alkalmazáskód kiadása előtt a tesztelt adatbázis-módosításokat egy tranzakcióban kell telepíteni, majd ellenőrizni a jogosultságokat és az üzleti adatokat.
 
 1. A célverzióhoz készíts ellenőrzött mentést. Az elkülönített visszaállításon ellenőrizd a jogosultságokat, az ajánlatok és tételek darabszámát, a dokumentumokat, a nyugtákat, a készleteket, az időpontokat és a két párhuzamos munkamenet viselkedését. A helyi mintaadatbázis ezt nem helyettesíti.
 2. A `docs/sql/20261219_APPOINTMENT_INTERVAL_GUARD.sql` szükséges az új időpontmentéshez. A `save_scheduled_work` az ajánlatot és az időpontot egy tranzakcióban menti. Új ügyfél külön létrejöhet már a foglalás előtt. Ha az időpont ütközik, az ügyfél visszahívandó maradhat. Ne töröld, a javított időpontot a megmaradt ügyfélhez kell menteni.
@@ -60,7 +60,13 @@ Ez helyi fejlesztői változat. Az éles adatbázison egyik SQL sem futott. Új 
 - A TypeScript-ellenőrzés és a helyi build sikerült. Mind a 33 statikus oldal elkészült helyettesítő nyilvános beállításokkal.
 - A Munkanap komponenst mintaadatokkal, világos és sötét módban 320, 390, 768, 1024 és 1440 képpontos szélességen ellenőriztem. A név és cím szerinti keresés, a napi darabszám és a napváltás telefonos és asztali próbája sikeres. A többi nézet műveleteit forráskód-összehasonlítással és célzott tesztekkel vizsgáltam.
 - A korábbi nyitott karbantartásokat senki nem zárta le ezzel a módosítással. Éles ügyféladatot, naptárat, számlát vagy készletet nem változtattam. Nem történt éles küldés, sémamódosítás vagy kiadás.
-- Az élő szolgáltatások jogosultságait és az éles rendszeren egyszerre futó műveleteket a helyi ellenőrzés nem igazolja. A végleges kiadás előtt még szükséges a valódi sémán, elkülönített visszaállításon végzett próba.
+- Az élő szolgáltatások jogosultságait és az éles rendszeren egyszerre futó műveleteket a helyi ellenőrzés önmagában nem igazolja.
+
+## Visszaállítási próba a kiadási engedély után
+
+- A friss PostgreSQL-mentés tartalomjegyzéke és SHA-256 lenyomata ellenőrizve. A helyi, jelszóval védett visszaállításon a public és auth séma 72 táblájának soronként számolt tartalmi lenyomata egyezett az éles adatbáziséval. A külön fájltár fényképeiről csak a metaadatok részei a mentésnek.
+- A két előzőleg kihagyott teszt az eredeti próbákkal 12 ellenőrzésen ment át. A négy SQL-módosítás kétszeri telepítése után a kibővített tesztek 15 ellenőrzése hibátlanul lefutott. A 72 tábla tartalma mindkét telepítés és a tesztek után is változatlan volt.
+- Az egyidejű készletlezárások közül csak egy vonta le az utolsó készüléket. Külön kétkapcsolatos foglalási próbán az ütköző mentés visszagördült, a soron következő szabad időpont és az eredeti ajánlat két változata is megmaradt. Az elkülönített példányon nem futott időzített szinkronizálás.
 
 ## Módosított fájlok
 A helyi változtatás pontos fájlneveit a verziókezelő rögzíti. A kiinduló verzióval a `git diff --name-status 47f6528 HEAD` paranccsal hasonlíthatók össze.

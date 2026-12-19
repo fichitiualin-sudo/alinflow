@@ -4,6 +4,24 @@ const { randomUUID } = require("node:crypto");
 
 const modulePath = process.env.LOCAL_PG_MODULE_PATH;
 
+// Keep timestamps in PostgreSQL so the two synthetic signatures match exactly.
+async function seedSignedPair(db, workspace, appointment, report = randomUUID()) {
+  const result = await db.query(`
+    with signed as (
+      insert into work_reports(id,workspace_id,customer_id,appointment_id,appointment_type,
+        work_date,work_time,signature_data_url,signed_at)
+      select $1,workspace_id,customer_id,id,appointment_type,scheduled_date,scheduled_time,
+        'SYNTHETIC TEST SIGNATURE',now()
+      from appointments where id=$2 and workspace_id=$3 and appointment_type='installation'
+      returning id,workspace_id,customer_id,appointment_id,signature_data_url,signed_at
+    )
+    insert into purchase_declarations(workspace_id,customer_id,appointment_id,work_report_id,
+      seller_name,seller_tax_number,seller_representative,signature_data_url,signed_at)
+    select workspace_id,customer_id,appointment_id,id,'LOCAL AUDIT','00000000-0-00',
+      'LOCAL AUDIT',signature_data_url,signed_at from signed`, [report,appointment,workspace]);
+  assert.equal(result.rowCount, 1);
+}
+
 test("Restored deployment schema regressions (localhost only)", {
   skip: !modulePath && "Requires an isolated local production-schema restore",
 }, async t => {
@@ -45,14 +63,15 @@ test("Restored deployment schema regressions (localhost only)", {
     await db.query("insert into climate_products(id,workspace_id,name,price,install_price,active) values($1,$2,'Archived audit AC',100,0,false)", [product, ws]);
     await db.query("insert into inventory_stock(workspace_id,product_id,stock) values($1,$2,10)", [ws, product]);
     await db.query("insert into material_inventory(workspace_id,name,stock,unit,low_at) values($1,$2,20,'m',0)", [ws, material]);
-    for (const [quote, appointment, quantity] of [[q,a,2],[q2,b,1]]) {
+    for (const [quote, appointment, quantity, start] of [[q,a,2,"08:00"],[q2,b,1,"15:00"]]) {
       await db.query("insert into quotes(id,workspace_id,customer_id,status,total_amount) values($1,$2,$3,'Időpont foglalva',$4)", [quote,ws,customer,quantity*100]);
-      await db.query("insert into appointments(id,workspace_id,customer_id,quote_id,appointment_type,scheduled_date,scheduled_time,status) values($1,$2,$3,$4,'installation','2026-09-07','08:00','Időpont foglalva')", [appointment,ws,customer,quote]);
+      await db.query("insert into appointments(id,workspace_id,customer_id,quote_id,appointment_type,scheduled_date,scheduled_time,status) values($1,$2,$3,$4,'installation','2026-09-07',$5,'Időpont foglalva')", [appointment,ws,customer,quote,start]);
       await db.query("update quotes set appointment_id=$1 where id=$2", [appointment,quote]);
       await db.query("insert into quote_items(workspace_id,quote_id,product_name,description,quantity,unit_price,total_price) values($1,$2,'Archived audit AC',$3,$4,100,$5)", [ws,quote,`${product}|install_price=0`,quantity,quantity*100]);
     }
     await db.query("insert into appointments(id,workspace_id,customer_id,appointment_type,scheduled_date,scheduled_time,status) values($1,$2,$3,'maintenance','2026-09-08','11:00','Időpont foglalva')", [maintenance,ws,customer]);
-    await db.query("insert into work_reports(id,workspace_id,customer_id,appointment_id,appointment_type,work_date,work_time,signature_data_url) values($1,$2,$3,$4,'installation','2026-09-07','08:00','SYNTHETIC TEST SIGNATURE')", [report,ws,customer,b]);
+    await seedSignedPair(db,ws,a);
+    await seedSignedPair(db,ws,b,report);
     await db.query("set local role authenticated");
     await db.query("select set_config('request.jwt.claim.sub',$1,true)", [user]);
 
@@ -62,6 +81,34 @@ test("Restored deployment schema regressions (localhost only)", {
       await db.query("set local role anon");
       await rejected(() => complete(), /permission denied/);
     });
+    if (process.env.ALINFLOW_EXPECT_WORKDAY === "1" || await scalar(
+      "select to_regprocedure('public.guard_appointment_intervals()') is not null")) {
+      await check("Booking RPC rejects overlapping work and preserves the original slot", async () => {
+        await rejected(() => db.query(
+          "select * from save_scheduled_work($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,null,null,false,null)",
+          [b,customer,q2,"LOCAL AUDIT TEST","2026-09-07","09:00","installation","Időpont foglalva","Test address","",user,ws,usage]
+        ), { code: "PT409", message: /idősáv/ });
+        assert.equal(await scalar("select scheduled_time from appointments where id=$1",[b]),"15:00");
+        assert.equal(await scalar("select quote_id from appointments where id=$1",[b]),q2);
+      });
+      await check("A stale declaration blocks closure and the previous signed report stays private", async () => {
+        const change = await db.query("update work_reports set signature_data_url='NEW SYNTHETIC SIGNATURE' where id=$1",[report]);
+        assert.equal(change.rowCount,1);
+        await rejected(() => complete(b,[]), { code: "PT409", message: /nyilatkozat/ });
+        assert.equal(await stock(),10);
+        assert.equal(await scalar("select stock_deducted_at from appointments where id=$1",[b]),null);
+        await rejected(() => db.query("select 1 from alinflow_report_archive.signed_revisions limit 1"), { code: "42501" });
+        await db.query("reset role");
+        assert.equal(Number(await scalar(`select count(*) from alinflow_report_archive.signed_revisions
+          where workspace_id=$1 and report_id=$2 and replaced_by=$3
+          and previous_row->>'signature_data_url'='SYNTHETIC TEST SIGNATURE'`,[ws,report,user])),1);
+      });
+      await check("Handoff review exposes no installations from an unrelated workspace", async () => {
+        assert.deepEqual(await scalar("select list_own_handoff_reviews($1)",[randomUUID()]),[]);
+        await db.query("set local role anon");
+        await rejected(() => db.query("select list_own_handoff_reviews($1)",[ws]), { code: "42501" });
+      });
+    }
     await check("Actual integer quote columns preserve zero-price items", async () => {
       await db.query("select save_quote_with_items($1,$2,$3,$4,$5,$6,$7)", [ws,q,customer,a,"Időpont foglalva","",JSON.stringify([{product_name:"Archived audit AC",description:`${product}|install_price=0`,quantity:2,unit_price:0}])]);
       assert.equal(Number(await scalar("select total_amount from quotes where id=$1",[q])),0);
@@ -152,12 +199,13 @@ test("Concurrent stock completion on a disposable local clone", {
     await seed.query("insert into customers(id,workspace_id,name) values($1,$2,'LOCAL CONCURRENCY TEST')",[customer,ws]);
     await seed.query("insert into climate_products(id,workspace_id,name,price,install_price) values($1,$2,'Audit AC',100,0)",[product,ws]);
     await seed.query("insert into inventory_stock(workspace_id,product_id,stock) values($1,$2,1)",[ws,product]);
-    for (const id of appointments) {
+    for (const [index,id] of appointments.entries()) {
       const quote=randomUUID();
       await seed.query("insert into quotes(id,workspace_id,customer_id,status,total_amount) values($1,$2,$3,'Időpont foglalva',100)",[quote,ws,customer]);
-      await seed.query("insert into appointments(id,workspace_id,customer_id,quote_id,appointment_type,scheduled_date,scheduled_time,status) values($1,$2,$3,$4,'installation','2026-09-07','08:00','Időpont foglalva')",[id,ws,customer,quote]);
+      await seed.query("insert into appointments(id,workspace_id,customer_id,quote_id,appointment_type,scheduled_date,scheduled_time,status) values($1,$2,$3,$4,'installation','2026-09-07',$5,'Időpont foglalva')",[id,ws,customer,quote,index === 0 ? "08:00" : "15:00"]);
       await seed.query("update quotes set appointment_id=$1 where id=$2",[id,quote]);
       await seed.query("insert into quote_items(workspace_id,quote_id,product_name,description,quantity,unit_price,total_price) values($1,$2,'Audit AC',$3,1,100,100)",[ws,quote,`${product}|install_price=0`]);
+      await seedSignedPair(seed,ws,id);
     }
     for (const client of clients) {
       await client.connect();
