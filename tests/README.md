@@ -51,14 +51,29 @@ See [PGlite documentation](https://pglite.dev/docs/about).
 local PostgreSQL credentials through environment variables. The suite refuses
 any host except `127.0.0.1`, port `55436`, database `alinflow_restore`.
 
-Restore the deployed public/auth schema and data, including schema ACLs, then
-apply the audit migration first. Synthetic regression fixtures are rolled back.
+Restore the deployed public/auth schema and data, including schema ACLs, in
+an isolated local cluster with external jobs and webhooks disabled. Keep other
+connections to the restore closed. Run the tests on the unchanged restore first.
+Do not replay old audit migrations over a more recent deployment.
+Synthetic regression fixtures are rolled back.
 The concurrency test creates a uniquely named local database clone, uses two
 independent authenticated connections, then drops only that disposable clone.
 It tests simultaneous completion, stock exhaustion, repeated completion and
 concurrent delta adjustments. Never point these tests at a hosted database.
 
-The complete release run has 70 passing tests, with both database suites enabled.
+For the [Workday release](../docs/plans/20261219_SAFE_WORKDAY.md), apply the four
+release scripts twice on the copy, checking the business data after each pass.
+Then require all four protections in the second run, even if a script is missing:
+
+```powershell
+$env:ALINFLOW_EXPECT_WORKDAY='1'
+node --test tests/deployed-schema.test.cjs
+```
+
+The two installations have separate time slots and matching synthetic signed
+documents. They still contend for the last unit of the same product. The extra
+checks cover conflicting bookings, stale declarations, private signed revisions
+and access to handoff reviews. Require zero failures and zero skipped tests.
 
 ## Optional work photos
 

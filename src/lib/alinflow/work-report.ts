@@ -1,4 +1,4 @@
-import type { Customer, QuoteItem, WorkReport, WorkReportSnapshot } from "./types";
+import type { Customer, PurchaseDeclaration, QuoteItem, WorkReport, WorkReportSnapshot } from "./types";
 import { appointmentWorkLabel, firstAppointmentTime, normalizeAppointmentType } from "./appointments";
 import { parsePrivacyNoticeSnapshot } from "./privacy-notice";
 import { fullCustomerAddress } from "./format";
@@ -31,6 +31,16 @@ export function sameWorkReportSignature(left: WorkReport | undefined, right: Wor
   return hasValidWorkReportSignature(left) && hasValidWorkReportSignature(right)
     && left!.signatureDataUrl === right.signatureDataUrl && left!.signerName === right.signerName
     && new Date(left!.signedAt!).getTime() === new Date(right.signedAt!).getTime();
+}
+
+/** Match the exact persisted, signed version. An old signature or a checkbox is not proof of this save. */
+export function signedDeclarationForReport(report: WorkReport | undefined, declarations: PurchaseDeclaration[]) {
+  if (!report?.id || !report.customerId || normalizeAppointmentType(report.appointmentType) !== "installation"
+      || !hasValidWorkReportSignature(report)) return undefined;
+  return declarations.find(item => Boolean(item.id) && item.customerId === report.customerId
+    && item.workReportId === report.id && item.appointmentId === report.appointmentId
+    && item.signatureDataUrl === report.signatureDataUrl
+    && Date.parse(item.signedAt || "") === Date.parse(report.signedAt || ""));
 }
 
 export function defaultWorkDescription(appointmentType?: string | null) {

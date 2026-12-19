@@ -198,6 +198,7 @@ export function MaintenanceMapPanel({
       appendLine(point.address || point.city || "Nincs cím megadva", "font-size:12px");
       appendLine(maintenanceMapStatusLabel(point.status), "font-size:12px;font-weight:800");
       if (point.scheduledMaintenanceDate) appendLine(`Egyeztetett karbantartás: ${scheduledMaintenanceLabel(point)}`, "font-size:12px;font-weight:800;color:#7c3aed");
+      if (point.overdueMaintenanceDate) appendLine(`Lejárt, ellenőrizendő időpont · ${formatMapDate(point.overdueMaintenanceDate)}`, "font-size:12px;font-weight:800;color:#974912");
       appendLine(`Szerelés: ${installationDateLabel(point)}`, "font-size:12px;color:#475569");
       appendLine(`Utolsó karbantartás: ${formatMapDate(point.lastMaintenanceDate)}`, "font-size:12px;color:#475569");
       appendLine(`Következő esedékes: ${formatMapDate(point.nextMaintenanceDue)}`, "font-size:12px;color:#475569");
@@ -292,6 +293,7 @@ export function MaintenanceMapPanel({
               <p>{point.address || point.city || "Nincs cím megadva"}</p>
               <p>Szerelés: {installationDateLabel(point)}</p>
               {point.scheduledMaintenanceDate ? <p className="font-black text-violet-200">Egyeztetett karbantartás: {scheduledMaintenanceLabel(point)}</p> : null}
+              {point.overdueMaintenanceDate && <p className="font-bold text-amber-200">Lejárt, ellenőrizendő időpont · {formatMapDate(point.overdueMaintenanceDate)}</p>}
               <p>Utolsó karbantartás: {formatMapDate(point.lastMaintenanceDate)}</p>
               <p>Következő esedékes: {formatMapDate(point.nextMaintenanceDue)}</p>
               <p>Karbantartások száma: {point.maintenanceCount}</p>

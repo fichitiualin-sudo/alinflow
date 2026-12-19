@@ -52,24 +52,34 @@ function fixture(options = {}) {
   let deliveryFailures = options.deliveryFailures || 0;
   let logFailures = options.logFailures || 0;
   let checklistFailures = options.checklistFailures || 0;
+  const declarationsByKey = new Map();
+  let committedReport;
   const db = database(async (op) => {
     calls.db.push(op);
+    if (op.table === "work_reports" && op.method === "select") {
+      assert.equal(op.filters.id, reportId);
+      assert.equal(op.filters.customer_id, selected.id);
+      return { data: options.changedBeforeRetry ? { ...committedReport, signature_data_url: "other-signature" } : committedReport, error: null };
+    }
     if (op.table === "work_reports" && op.value?.work_description) {
       if (options.onStage) await options.onStage("report-save");
       if (options.reportGate) await options.reportGate.promise;
       if (reportFailures-- > 0) return { error: { message: "synthetic report save failure" } };
-      return { data: { ...op.value, id: reportId, legacy_source_key: "synthetic-report" }, error: null };
+      committedReport = { ...op.value, id: reportId, legacy_source_key: "synthetic-report" };
+      return { data: committedReport, error: null };
     }
     if (op.table === "work_reports" && op.value?.email_sent_at) {
       if (options.onStage) await options.onStage("delivery");
       if (deliveryFailures-- > 0) return { error: { message: "synthetic delivery mark failure" } };
       return { error: null };
     }
-    if (op.table === "purchase_declarations" && op.method === "select") return { data: state.declarations[0] ? { id: declarationId } : null, error: null };
+    if (op.table === "purchase_declarations" && op.method === "select") return { data: declarationsByKey.get(op.filters.legacy_source_key) || null, error: null };
     if (op.table === "purchase_declarations" && ["insert", "update"].includes(op.method)) {
       if (declarationFailures-- > 0) return { error: { message: "synthetic declaration save failure" } };
-      const row = { ...op.value, id: declarationId };
-      state.declarations = [declarationTools.declarationFromRow(row)];
+      const row = { ...op.value, id: declarationsByKey.size ? declarationId + "-" + declarationsByKey.size : declarationId };
+      declarationsByKey.set(row.legacy_source_key, row);
+      if (options.lostAck && declarationsByKey.size === 1) return { error: { message: "lost acknowledgment" } };
+      if (options.invalidDeclaration) return { data: { ...row, signature_data_url: "" }, error: null };
       return { data: row, error: null };
     }
     throw Error(`Unexpected synthetic DB operation ${op.table}/${op.method}`);
@@ -244,7 +254,7 @@ test("failed report persistence shows an error and never sends or navigates", as
   assert.deepEqual(run.calls.navigation, []);
 });
 
-test("saved report survives declaration failure; retry updates the saved identity", async () => {
+test("saved report survives declaration failure; retry verifies the same identity without rewriting it", async () => {
   const run = fixture({ declarationFailures: 1 });
   await run.save();
   assert.equal(run.state.report.id, reportId);
@@ -252,10 +262,48 @@ test("saved report survives declaration failure; retry updates the saved identit
   assert.equal(run.calls.message.at(-1).tone, "warning");
   assert.match(run.calls.message.at(-1).message, /A munkalap mentve.*synthetic declaration save failure/);
   await run.save();
-  assert.equal(reportWrites(run)[1].method, "update");
-  assert.equal(reportWrites(run)[1].filters.id, reportId);
+  assert.equal(reportWrites(run).length, 1);
+  assert.equal(run.state.report.pendingDeclaration, undefined);
+  assert.equal(run.state.declarations.length, 1);
   assert.equal(run.calls.send.length, 1);
   assert.equal(run.state.view, "work");
+});
+
+test("a missing declaration acknowledgment is reconciled without a duplicate or a stale PDF", async () => {
+  const run = fixture({ lostAck: true });
+  await run.save(false);
+  assert.ok(run.state.report.pendingDeclaration);
+  assert.equal(run.calls.checklist.length, 0);
+  await run.save(false);
+  assert.equal(reportWrites(run).length, 1);
+  assert.equal(run.calls.db.filter(op => op.table === "purchase_declarations" && op.method === "insert").length, 1);
+  assert.equal(run.state.declarations.length, 1);
+  assert.equal(run.calls.send.length, 0);
+  assert.equal(run.calls.checklist.at(-1)[1].purchaseDeclaration, true);
+});
+
+test("a conflicting signature or missing declaration cannot authorize closure or PDF delivery", async () => {
+  for (const options of [{ declarationFailures: 1, changedBeforeRetry: true }, { invalidDeclaration: true }]) {
+    const run = fixture(options);
+    await run.save();
+    assert.ok(run.state.report.pendingDeclaration);
+    if (options.changedBeforeRetry) await run.save();
+    assert.equal(run.calls.checklist.length, 0);
+    assert.equal(run.calls.send.length, 0);
+    assert.equal(reportWrites(run).length, 1);
+  }
+});
+
+test("a fresh signature keeps the previous signed declaration and implicit PDF delivery selects only the current one", async () => {
+  const run = fixture();
+  await run.save(false);
+  const previous = JSON.stringify(run.state.declarations[0]);
+  run.sign("new-image", "2026-10-19T10:00:00Z");
+  await run.save(false);
+  assert.equal(run.state.declarations.length, 2);
+  assert.equal(JSON.stringify(run.state.declarations[1]), previous);
+  await run.sendSaved("both");
+  assert.deepEqual(run.calls.send.at(-1).payload.purchaseDeclarationIds, [run.state.declarations[0].id]);
 });
 
 for (const response of [() => Response.json({ error: "synthetic provider failure" }, { status: 503 }), () => Response.json({})]) {

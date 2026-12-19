@@ -133,6 +133,27 @@ test("real persistence writes the resolved status consistently to customer, quot
   }
 });
 
+test("a stale tab cannot replace the accepted quote, and contact-only edits retain the stored link", async () => {
+  const run = persistFixture({ saved: appointment({quote_id:"new-choice"}) });
+  await assert.rejects(run.persistCustomerToDb(run.draft), /ajánlat közben megváltozott/);
+  assert.ok(run.state.operations.every(op=>op.method==="select"));
+  assert.deepEqual(run.state.rpc, []);
+  await run.persistCustomerToDb(run.draft,{persistQuote:false});
+  assert.equal(run.state.rpc.length,1);
+  assert.equal(run.state.rpc[0].args.p_quote_id,"new-choice");
+});
+
+test("neither shortening three alternatives to two nor switching to a bundle overwrites the original", async () => {
+  for (const quotePricingMode of ["alternatives","bundle"]) {
+    const run = persistFixture({ draft: customer({ quotePricingMode, quoteItems:[item,item] }) });
+    run.state.quote.notes="quote_pricing_mode:alternatives";
+    run.state.quote.quote_items=[{id:"1"},{id:"2"},{id:"3"}];
+    await assert.rejects(run.persistCustomerToDb(run.draft),/válaszd ki/);
+    assert.ok(run.state.operations.every(op=>op.method==="select"));
+    assert.deepEqual(run.state.rpc,[]);
+  }
+});
+
 test("real persistence rejects cancelled or changed-type records before any write", async () => {
   for (const patch of [{ status: "Lemondva" }, { cancelled_at: "2026-10-18T08:00:00Z" },
     { appointment_type: "survey" }, { appointment_type: "maintenance" }, { appointment_type: "other" }]) {

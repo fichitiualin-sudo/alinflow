@@ -5,6 +5,7 @@ import { readCalendarBody } from "@/lib/alinflow/google-calendar-auth";
 import { loadWorkspaceEmailSettings } from "@/lib/alinflow/email-identity";
 import { settingsBrandName } from "@/lib/alinflow/workspace-settings";
 import { quoteItemFromRow, quotePricingModeFromNotes } from "@/lib/alinflow/products";
+import { maintenanceDeviceKey, selectedMaintenanceDevices } from "@/lib/alinflow/maintenance-devices";
 import { buildSmsReminder, smsReminderDeviceCount, smsReminderToday } from "@/lib/alinflow/sms-reminders";
 import type { SmsReminderEntry } from "@/lib/alinflow/sms-reminders-client";
 import type { Customer } from "@/lib/alinflow/types";
@@ -62,7 +63,7 @@ async function loadReminders(client: SupabaseClient, workspaceId: string, option
     rows(client.from("customers").select("id,name,phone,updated_at").eq("workspace_id", workspaceId).in("id", customerIds), "Az ügyféladat"),
     rows(client.from("documents").select("appointment_id,customer_id").eq("workspace_id", workspaceId).in("appointment_id", ids).in("document_type", COMPLETE), "A lezárási állapot"),
     appointments.some(a => a.appointment_type === "maintenance")
-      ? rows(client.from("maintenance_appointment_items").select("maintenance_appointment_id,installation_appointment_id,customer_id")
+      ? rows(client.from("maintenance_appointment_items").select("maintenance_appointment_id,installation_appointment_id,customer_id,selected_devices")
         .eq("workspace_id", workspaceId).in("maintenance_appointment_id", ids), "A karbantartáshoz tartozó klíma") : Promise.resolve([]),
     loadWorkspaceEmailSettings(client, workspaceId),
     rows(client.from("appointment_sms_receipts").select("appointment_id,customer_id,content_key,acknowledged_at")
@@ -94,11 +95,28 @@ async function loadReminders(client: SupabaseClient, workspaceId: string, option
   return appointments.flatMap(a => {
     const c = customerById.get(a.customer_id);
     if (!c || completedIds.has(a.id)) return [];
-    const selectedInstallations = validLinks.filter(l => l.maintenance_appointment_id === a.id)
-      .flatMap(l => installations.filter(i => i.id === l.installation_appointment_id && i.customer_id === a.customer_id));
-    // Maintenance selection is authoritative, matching the appointment loader.
-    const maintenanceItems = selectedInstallations.flatMap(i => {
-      const count = smsReminderDeviceCount({ quoteItems: climateItems(i), quotePricingMode: quotePricingModeFromNotes(matchingQuote(i)?.notes) } as Customer);
+    const visitLinks = validLinks.filter(l => l.maintenance_appointment_id === a.id);
+    const selectedKeys: string[] = [];
+    let selectionError = "";
+    const maintenanceItems = visitLinks.flatMap(link => {
+      const i = installations.find(row => row.id === link.installation_appointment_id && row.customer_id === a.customer_id);
+      if (!i && link.selected_devices == null) return [];
+      const items = i ? climateItems(i) : [];
+      let count: number;
+      if (link.selected_devices != null) {
+        try {
+          const devices = selectedMaintenanceDevices(items, link.selected_devices);
+          if (!devices.length) throw new Error();
+          count = devices.length;
+          selectedKeys.push(...devices.map(d => JSON.stringify([i.id, maintenanceDeviceKey(d)])));
+        } catch {
+          selectionError = "A karbantartáshoz kijelölt klímák nem azonosíthatók. Ellenőrizd a kiválasztást.";
+          if (options.appointmentId) throw new ApiError(selectionError, 409);
+          return [];
+        }
+      } else {
+        count = smsReminderDeviceCount({ quoteItems: items, quotePricingMode: quotePricingModeFromNotes(matchingQuote(i)?.notes) } as Customer);
+      }
       return count > 0 ? [{ productId: "", productName: "Karbantartott klíma", quantity: count }] : [];
     });
     const work: Customer = { id: c.id, name: c.name || "", phone: c.phone || "", email: "", city: "", address: a.address || "",
@@ -109,13 +127,18 @@ async function loadReminders(client: SupabaseClient, workspaceId: string, option
       quotePricingMode: a.appointment_type === "maintenance" ? "bundle" : quotePricingModeFromNotes(matchingQuote(a)?.notes) };
     const draft = buildSmsReminder(work, brand, today);
     if (!draft) return [];
-    const contentKey = createHash("sha256").update(draft.fingerprint).digest("hex");
+    // Keep existing whole-installation receipts valid. A different partial selection,
+    // even of the same size, needs a fresh review before manual acknowledgement.
+    const fingerprint = selectedKeys.length ? JSON.stringify([draft.fingerprint, selectedKeys.sort()]) : draft.fingerprint;
+    const contentKey = createHash("sha256").update(fingerprint).digest("hex");
     const history = receipts.filter(r => r.appointment_id === a.id && r.customer_id === c.id);
     const matching = history.find(r => r.content_key === contentKey);
     return [{ appointmentVersion: a.updated_at, customerVersion: c.updated_at,
       entry: { appointmentId: a.id, customerId: c.id, customerName: c.name || "Ügyfél", appointmentType: a.appointment_type,
-        date: draft.date, time: draft.time, arrivalWindow: draft.arrivalWindow, phone: draft.phone, text: draft.text,
-        contentKey, encoding: draft.encoding, acknowledgedAt: matching?.acknowledged_at || null,
+        date: draft.date, time: draft.time, arrivalWindow: draft.arrivalWindow,
+        phone: selectionError ? null : draft.phone, text: selectionError ? "" : draft.text,
+        ...(selectionError ? { selectionError } : {}),
+        contentKey: selectionError ? "" : contentKey, encoding: draft.encoding, acknowledgedAt: selectionError ? null : matching?.acknowledged_at || null,
         changedSinceAcknowledgement: history.length > 0 && !matching } }];
   });
 }

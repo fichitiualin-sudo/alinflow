@@ -97,7 +97,9 @@ export function GoogleContactsSettingsPanel({ workspaceId, userId, returnMessage
         <p className="mt-1 text-sm text-slate-300">{status.connected ? `${status.linkedCount} névjegy · ${status.coveredCustomerCount ?? status.linkedCount} ügyféladatlap · ${status.pendingCount} feldolgozásra vár` : status.status === "paused" ? "Frissítés szüneteltetve" : status.status === "reauth_required" ? "Új Google-engedély szükséges" : "Kapcsold hozzá a telefonodon használt Google-fiókot."}</p>
         {status.errorCount > 0 ? <p className="mt-2 text-sm font-bold text-amber-300">{status.errorCount} névjegy ellenőrzést igényel. Nyisd meg az előnézetet a részletekhez.</p> : null}
         {status.lastError ? <p className="mt-2 break-words text-sm text-amber-300">{status.lastError}</p> : null}
-        {status.lastSyncedAt ? <p className="mt-2 text-xs text-slate-400">Utolsó ellenőrzés: {new Date(status.lastSyncedAt).toLocaleString("hu-HU")}</p> : null}
+        {status.lastSyncedAt ? <p className="mt-2 text-xs text-slate-400">Utolsó ellenőrzés · {new Date(status.lastSyncedAt).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}</p> : null}
+        {status.lastSuccessAt ? <p className="mt-2 text-sm text-slate-300">Utolsó sikeres névjegyfrissítés · {new Date(status.lastSuccessAt).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}</p>
+          : status.connected && <p className="mt-2 text-sm text-slate-400">{status.lastSuccessAt === null ? "Még nincs igazolt névjegyfrissítés." : "Az utolsó sikeres frissítés ideje nem érhető el."}</p>}
         {status.connected ? <p className="mt-1 text-xs text-slate-400">Automatikus frissítés naponta egyszer, hajnalban.</p> : null}
       </div>
       {!status.connected ? <div className="space-y-3">

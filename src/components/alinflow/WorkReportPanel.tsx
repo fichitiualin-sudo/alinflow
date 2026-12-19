@@ -300,7 +300,10 @@ export function WorkReportPanel({
           <Gradient title="Munkalap státusz" value={hasValidSignature ? "Aláírva" : "Aláírásra vár"}/>
           <Card title="Műveletek">
             <div className="grid grid-cols-1 gap-3">
-              <StepButton color="green" disabled={workReportBusy || workReportEmailBusy || Boolean(signatureDraft)} onClick={()=>onSave(false)}>{workReportBusy && !workReportEmailBusy ? "Mentés..." : "Munkalap mentése"}</StepButton>
+              {workReport.pendingDeclaration ? (
+                <p role="alert" className="rounded-xl border border-amber-500 p-3 text-sm font-bold">A munkalap megvan. Csak a vásárlási nyilatkozat mentését kell befejezni.</p>
+              ) : null}
+              <StepButton color="green" disabled={workReportBusy || workReportEmailBusy || Boolean(signatureDraft)} onClick={()=>onSave(false)}>{workReportBusy && !workReportEmailBusy ? "Mentés..." : workReport.pendingDeclaration ? "Nyilatkozat mentésének újrapróbálása" : "Munkalap mentése"}</StepButton>
               <StepButton color="blue" disabled={workReportBusy || workReportEmailBusy || Boolean(signatureDraft)} onClick={()=>onSave(true)}>{workReportEmailBusy ? "PDF-ek küldése..." : workReportBusy ? "Mentés..." : !isInstallation ? "Munkalap küldése PDF-ben" : "Mentés és PDF-ek küldése"}</StepButton>
               {signatureDraft ? <p className="text-sm">Mentés előtt nyomd meg az Aláírás rögzítése gombot.</p> : null}
             </div>

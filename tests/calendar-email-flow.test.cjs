@@ -286,6 +286,24 @@ test("a calendar work without an email is saved without invoking either email en
   assert.ok(f.deliveryRef.current.steps.every(step => !step.sentAt && /email címét/.test(step.error)));
 });
 
+test("calendar retry preserves a confirmed new contact only for the same identity and workspace", async () => {
+  const failed = fixture({ persist:async c=>{throw Object.assign(Error("Customer saved, occupied slot"),{confirmedCustomerId:c.id});} });
+  await failed.saveQuickAppointment();
+  const first = failed.state.persist[0];
+  assert.equal(failed.state.requests.length,0);
+  const captured = failed.state.dialogs[0](failed.draft);
+  assert.equal(captured.confirmedCustomer.id,first.id);
+  const retry = fixture({ draft:{...captured,time:"14:00"} });
+  await retry.saveQuickAppointment();
+  assert.equal(retry.state.persist[0].id,first.id);
+  assert.equal(retry.state.persist[0].createdAt,first.createdAt);
+  for (const patch of [{name:"Someone else"},{confirmedCustomer:{...captured.confirmedCustomer,workspaceId:"different"}}]) {
+    const changed = fixture({ draft:{...captured,...patch} });
+    await changed.saveQuickAppointment();
+    assert.notEqual(changed.state.persist[0].id,first.id);
+  }
+});
+
 test("failed persistence or missing saved appointment identity never starts email delivery", async () => {
   for (const persist of [async () => { throw Error("Synthetic save failure"); }, async () => ({ quoteId })]) {
     const f = fixture({ persist });

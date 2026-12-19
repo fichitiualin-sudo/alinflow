@@ -22,6 +22,7 @@ function setup(options = {}) {
     queries.push(op);
     if (op.table === "workspace_members") return { data: options.denied ? null : { workspace_id: workspaceId } };
     if (op.table === "workspaces") { assert.equal(op.filters.active, true); return { data: options.inactive ? null : { id: workspaceId } }; }
+    if (op.table === "facebook_lead_imports") return { data: options.latestImport || null, error: options.readError || null };
     throw Error("Unexpected authorized query");
   });
   db.auth = { getUser: async () => options.expired ? { data: {}, error: Error("expired") } : { data: { user: { id: "user" } } } };
@@ -237,6 +238,57 @@ test("status exposes only readiness and climate names, including missing and mis
   assert.equal((await (await f.route("status").POST(f.request({ workspaceId }))).json()).ready, false);
   const other = await (await f.route("status").POST(f.request({ workspaceId: secondWorkspaceId }))).json();
   assert.equal(other.configured, false); assert.deepEqual(other.climateNames, []); assert.equal(f.requests.length, 0);
+});
+
+test("status reports the last imported row for this workspace and page, independent of the pending filter", async () => {
+  const date = "2026-12-17T09:10:00Z";
+  const f = setup({ latestImport: { received_at: date, name: "must-not-return" } });
+  const response = await f.route("status").POST(f.request({ workspaceId }));
+  const body = await response.json();
+  assert.equal(body.lastImportAt, date);
+  assert.doesNotMatch(JSON.stringify(body), /must-not-return/);
+  const ledger = f.queries.find(q => q.table === "facebook_lead_imports");
+  assert.deepEqual(ledger.filters, { workspace_id: workspaceId, page_id: "111" });
+  assert.deepEqual(ledger.order, ["received_at"]);
+  assert.equal(ledger.limit, 1);
+  assert.equal(f.requests.length, 0);
+  const other = await (await f.route("status").POST(f.request({ workspaceId: secondWorkspaceId }))).json();
+  assert.equal(other.lastImportAt, undefined);
+  assert.equal(f.queries.filter(q => q.table === "facebook_lead_imports").length, 1);
+});
+
+test("explicit inspection shows active unapproved forms without importing leads or changing the allowlist", async () => {
+  const f = setup({ graph: async url => {
+    assert.equal(url.pathname, "/v26.0/111/leadgen_forms");
+    assert.equal(url.searchParams.get("fields"), "id,page_id,status,leads_count");
+    const active = { page_id: "111", status: "ACTIVE" };
+    if (url.searchParams.get("after")) return Response.json({ data: [{ ...active, id: "888" }, { ...active, id: "222" }] });
+    return Response.json({ data: [{ ...active, id: "222" }, { ...active, id: "777", leads_count: 7, name: "secret" },
+      { ...active, status: "ARCHIVED", id: "999" }], paging: { next: "https://untrusted.invalid", cursors: { after: "page2" } } });
+  } });
+  const response = await f.route("status").POST(f.request({ workspaceId, inspectForms: true, pageId: "999" }));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.active, 3);
+  assert.deepEqual(body.unknown, [{ id: "777", count: 7 }, { id: "888", count: null }]);
+  assert.doesNotMatch(JSON.stringify(body), /secret|test-page-token|lead_id|test-service-role/);
+  assert.equal((await f.route("sync").POST(f.request({ workspaceId, formId: "777" }))).status, 400);
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.commits.length, 0);
+});
+
+test("Facebook form inspection is scoped and refuses foreign page metadata or ambiguous paging", async () => {
+  for (const [options, target] of [[{ denied: true }, workspaceId], [{ inactive: true }, workspaceId], [{}, secondWorkspaceId]]) {
+    const f = setup(options);
+    assert.ok((await f.route("status").POST(f.request({ workspaceId: target, inspectForms: true }))).status >= 400);
+    assert.equal(f.requests.length, 0);
+  }
+  for (const data of [{ data: [{ id: "777", page_id: "999", status: "ACTIVE" }] }, { data: [], paging: { next: "bad" } }]) {
+    const f = setup({ graph: async () => Response.json(data) });
+    const result = await f.route("status").POST(f.request({ workspaceId, inspectForms: true }));
+    assert.equal(result.status, 502);
+    assert.equal(f.commits.length, 0);
+  }
 });
 
 test("sync counts outcomes and performs bounded page import", async () => {

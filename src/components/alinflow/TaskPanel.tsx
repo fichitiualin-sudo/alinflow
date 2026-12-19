@@ -19,12 +19,14 @@ const TASK_TITLE_MAP: Record<TaskFilter, string> = {
   closing: "Lezárásra vár",
   stock: "Készlethiány / raktár figyelmeztetés",
   callback: "Visszahívandó leadek",
-  quotes: "Kiküldött árajánlatok",
+  quotes: "Ajánlatok utánkövetése",
 };
 
 type TaskPanelProps = {
   taskFilter: TaskFilter;
   customers: Customer[];
+  works?: Customer[];
+  stockReady?: boolean;
   products: ClimateProduct[];
   stockOf: (productId: string) => number;
   reservedForProduct: (productId: string) => number;
@@ -35,6 +37,7 @@ type TaskPanelProps = {
   onOpenCustomer: (customer: Customer, view: View) => void;
   onOpenWarehouse: () => void;
   onOpenCallbackMap: () => void;
+  onOpenQuoteHistory?: () => void;
 };
 
 
@@ -94,6 +97,8 @@ function Pagination({ currentPage, pageCount, totalCount, onPageChange }: { curr
 export function TaskPanel({
   taskFilter,
   customers,
+  works,
+  stockReady = true,
   products,
   stockOf,
   reservedForProduct,
@@ -104,6 +109,7 @@ export function TaskPanel({
   onOpenCustomer,
   onOpenWarehouse,
   onOpenCallbackMap,
+  onOpenQuoteHistory,
 }: TaskPanelProps) {
   const [page, setPage] = useState(1);
 
@@ -114,12 +120,13 @@ export function TaskPanel({
   const activeCustomers = customers.filter((customer) => !isArchivedCustomer(customer));
   const today = todayIso();
   const tomorrow = offsetIso(1);
-  const todayList = sortCustomersByTime(activeCustomers.filter((customer) => customer.date === today));
-  const tomorrowList = sortCustomersByTime(activeCustomers.filter((customer) => customer.date === tomorrow));
-  const closingList = activeCustomers.filter((customer) => customer.status === "Szerelés kész – admin folyamatban");
+  const appointments = works ?? activeCustomers;
+  const todayList = sortCustomersByTime(appointments.filter((customer) => customer.date === today));
+  const tomorrowList = sortCustomersByTime(appointments.filter((customer) => customer.date === tomorrow));
+  const closingList = appointments.filter((customer) => customer.status === "Szerelés kész – admin folyamatban");
   const callbackList = activeCustomers.filter((customer) => !customer.date && customer.status === "Visszahívandó");
   const quoteSentList = activeCustomers.filter(customerHasSentQuote);
-  const stockList = products.filter((product) => reservedForProduct(product.id) > stockOf(product.id));
+  const stockList = stockReady ? products.filter((product) => reservedForProduct(product.id) > stockOf(product.id)) : [];
 
   const activeList =
     taskFilter === "today" ? todayList :
@@ -137,7 +144,10 @@ export function TaskPanel({
       <Back onClick={onBack} />
       <Layout>
         <div className="space-y-6 xl:col-span-3">
-          {taskFilter === "stock" ? (
+          {taskFilter === "stock" && !stockReady ? <Card title="Készletfrissítés szükséges">
+            <p>A hiányok ellenőrzéséhez friss készletadat kell.</p>
+            <button type="button" className="mt-4 rounded-xl bg-cyan-300 px-4 py-3 font-bold text-slate-950" onClick={onOpenWarehouse}>Raktár megnyitása</button>
+          </Card> : taskFilter === "stock" ? (
             <Card title="Készlethiányok">
               <div className="mb-4 text-sm font-bold text-slate-400">
                 {stockList.length} tétel · max. {TASK_PAGE_SIZE} tétel oldalanként
@@ -162,6 +172,11 @@ export function TaskPanel({
             <Card title={TASK_TITLE_MAP[taskFilter]}>
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm font-bold text-slate-400">
                 <span>{activeList.length} tétel · max. {TASK_PAGE_SIZE} tétel oldalanként</span>
+                {taskFilter === "quotes" && onOpenQuoteHistory && (
+                  <button type="button" onClick={onOpenQuoteHistory} className="rounded-2xl bg-cyan-300 px-4 py-3 font-black text-slate-950">
+                    Összes kiküldött árajánlat
+                  </button>
+                )}
                 {taskFilter === "callback" ? (
                   <button type="button" onClick={onOpenCallbackMap} className="rounded-2xl bg-cyan-300 px-4 py-3 font-black text-slate-950">Térképen</button>
                 ) : null}
@@ -169,10 +184,11 @@ export function TaskPanel({
               <div className="space-y-3">
                 {activeList.length === 0 ? <div className="rounded-2xl bg-white/10 p-4 font-black text-slate-300">Nincs ilyen teendő.</div> : null}
                 {activePagination.items.map((customer) => (
-                  <button key={customer.id} onClick={() => onOpenCustomer(customer, customer.date ? "work" : "lead")} className="w-full rounded-3xl border border-white/10 bg-slate-900/80 p-4 text-left transition hover:border-cyan-300/40">
+                  <button key={customer.activeAppointmentId || customer.id} onClick={() => onOpenCustomer(customer, customer.date ? "work" : "lead")} className="w-full rounded-3xl border border-white/10 bg-slate-900/80 p-4 text-left transition hover:border-cyan-300/40">
                     <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                       <div>
                         <p className="text-lg font-black">{customer.name}</p>
+                        {customer.date && <p className="text-sm">{customer.workAddress || customer.address}</p>}
                         <p className="text-sm text-slate-400">{formatPostalCity(customer.postalCode, customer.city)} · {customer.email || "nincs email"}</p>
                         <p className="mt-1 text-xs text-slate-500">{customer.date ? appointmentSummaryLabel(customer) : "nincs időpont"}</p>
                         <p className="mt-1 text-xs text-cyan-200/80">{climateSummary(customer.quoteItems)}</p>

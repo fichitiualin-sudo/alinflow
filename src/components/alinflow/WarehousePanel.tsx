@@ -14,6 +14,8 @@ type MaterialInventoryItem = {
 
 type WarehousePanelProps = {
   workspaceId?: string;
+  inventoryRead?: { phase: "loading" | "stale" | "ready"; lastSuccessAt?: string };
+  onRetryInventory?: () => Promise<void>;
   onBack: () => void;
   products: ClimateProduct[];
   workCustomers: Customer[];
@@ -49,6 +51,8 @@ function productDevicePrice(product: ClimateProduct) {
 
 export function WarehousePanel({
   workspaceId,
+  inventoryRead = { phase: "ready" },
+  onRetryInventory,
   onBack,
   products,
   workCustomers = [],
@@ -97,6 +101,11 @@ export function WarehousePanel({
     ...materialInventory.map((item) => ({ itemType: "material" as const, itemKey: item.name, stock: item.stock, reserved: materialReserved(item.name) })),
   ], purchasePrices.prices);
   const reservedSales = summarizeReservedClimateSales(workCustomers, products);
+  const canEdit = inventoryRead.phase === "ready";
+  const waiting = inventoryRead.phase === "loading";
+  const outstanding = workCustomers.filter(work => work.date && (!work.appointmentType || work.appointmentType === "installation")
+    && !work.stockDeducted && work.status !== "Lemondva" && work.status !== "Lezárva"
+    && work.quotePricingMode === "alternatives" && work.quoteItems.length > 1);
 
   async function addMaterialItem() {
     if (materialInFlight.current) return;
@@ -140,7 +149,21 @@ export function WarehousePanel({
   return (
     <Shell>
       <Back onClick={onBack} />
+      {!canEdit ? <section role={waiting ? "status" : "alert"} className="mb-4 rounded-2xl border border-amber-400/40 bg-amber-300/10 p-4 print:hidden">
+        <h2 className="font-black">{waiting ? "Készlet frissítése…" : "A készlet nem frissült"}</h2>
+        <p className="mt-1 text-sm">{inventoryRead.lastSuccessAt
+          ? `Az utolsó ismert készlet látható. Frissítve: ${new Date(inventoryRead.lastSuccessAt).toLocaleString("hu-HU")}.`
+          : "Nincs friss készletadat."} A módosításhoz sikeres frissítés szükséges.</p>
+        {!waiting && onRetryInventory ? <button type="button" className="mt-3 rounded-xl bg-white/10 px-4 py-3 font-bold" onClick={() => void onRetryInventory()}>Készlet újratöltése</button> : null}
+      </section> : null}
+      {canEdit || inventoryRead.lastSuccessAt ? <>
       <WarehouseValueSummary value={stockValue} reservedSales={reservedSales} loading={purchasePrices.loading} error={Boolean(purchasePrices.error)} />
+      {outstanding.length ? <details className="mb-4 rounded-2xl border border-amber-400/40 p-4 print:hidden">
+        <summary className="cursor-pointer font-bold">{outstanding.length} telepítésnél még nincs kiválasztva a klíma</summary>
+        <p className="mt-2 text-sm">Ezekhez a munkákhoz még nincs készletfoglalás. Az időpont szerkesztésekor válaszd ki az elfogadott ajánlatot.</p>
+        <ul className="mt-2 space-y-1">{outstanding.map(work => <li key={work.activeAppointmentId || work.id}>{work.date} · {work.name} · {work.address}</li>)}</ul>
+      </details> : null}
+      <fieldset disabled={!canEdit} className="min-w-0 space-y-5 border-0 p-0">
       <ClimateProductManager
         products={products}
         showClimateProductManager={showClimateProductManager}
@@ -161,6 +184,7 @@ export function WarehousePanel({
         onSaveClimateProduct={onSaveClimateProduct}
         onDeleteClimateProduct={onDeleteClimateProduct}
       />
+      </fieldset>
       <div className="space-y-3 print:hidden">
         <label className="block text-sm font-bold text-slate-300">Keresés a klímák és anyagok között
           <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Klíma vagy anyag neve" className="input mt-2" />
@@ -172,6 +196,7 @@ export function WarehousePanel({
           <button type="button" onClick={purchasePrices.retry} className="mt-2 rounded-xl bg-white/10 px-3 py-2 font-bold">Árak betöltésének újrapróbálása</button>
         </div> : null}
       </div>
+      <fieldset disabled={!canEdit} className="min-w-0 border-0 p-0">
       <div className="space-y-6">
           <Card title="Klíma készlet">
             <div className="space-y-3">
@@ -292,6 +317,8 @@ export function WarehousePanel({
             {!visibleMaterials.length ? <p className="mt-3 text-sm text-slate-400">{query ? "Nincs megfelelő szerelési anyag." : "Nincs szerelési anyag a raktárban."}</p> : null}
           </Card>
       </div>
+      </fieldset>
+      </> : null}
     </Shell>
   );
 }
@@ -357,7 +384,11 @@ function WarehouseValueSummary({ value, reservedSales, loading, error }: { value
         <span aria-hidden="true" className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-emerald-400" />
         <p className="min-h-10 text-sm font-bold leading-5 text-emerald-200">Lefoglalt klímák eladási értéke</p>
         <p className="mt-2 break-words text-2xl font-black tracking-tight tabular-nums text-emerald-100">{ft(reservedSales.total)}</p>
-        <p className="mt-3 text-xs leading-5 text-slate-400">Bruttó, szereléssel együtt<br />Mentett ajánlati árakon · minden foglalás</p>
+        <p className="mt-3 text-xs leading-5 text-slate-400">Bruttó, szereléssel együtt<br />Csak a mentett árú foglalások</p>
+        {reservedSales.estimatedWorkCount ? <p className="mt-2 border-t border-amber-400/30 pt-2 text-sm text-amber-200">
+          Külön becslés a mai katalógusból · {reservedSales.estimatedWorkCount} munka<br />
+          <strong>{ft(reservedSales.estimatedTotal ?? 0)}</strong>
+        </p> : null}
       </div>
     </div>
     {loading || error || incomplete || reservedSales.incompleteWorkCount > 0 ? <div className="mt-4 space-y-2 rounded-xl border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-xs leading-5 text-amber-100">

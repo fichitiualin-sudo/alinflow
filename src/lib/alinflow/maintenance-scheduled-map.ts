@@ -1,5 +1,6 @@
 import type { Customer, MaintenanceDeviceSelection } from "./types";
 import { normalizeAppointmentType } from "./appointments";
+import { todayIso } from "./format";
 import { maintenanceDeviceKey, maintenanceSelectionFor, selectedMaintenanceDevices } from "./maintenance-devices";
 import { maintenanceDeviceSchedule, type MaintenanceMapPoint } from "./maintenance-map";
 
@@ -30,7 +31,9 @@ export function applyScheduledMaintenance(
   points: MaintenanceMapPoint[],
   workCustomers: Customer[],
   sharedSchedules: SharedMaintenanceSchedule[] = [],
+  today = todayIso(),
 ): MaintenanceMapPoint[] {
+  const priority = (date: string) => Number(date < today);
   const localByInstallation = new Map<string, { customerId: string; schedule: Schedule }[]>();
   for (const work of workCustomers) {
     if (normalizeAppointmentType(work.appointmentType) !== "maintenance"
@@ -60,7 +63,7 @@ export function applyScheduledMaintenance(
         : row.installationId === point.appointmentId;
       if (matches) schedules.push(row);
     }
-    schedules.sort((a, b) => a.date.localeCompare(b.date) || a.time!.localeCompare(b.time!));
+    schedules.sort((a, b) => priority(a.date) - priority(b.date) || a.date.localeCompare(b.date) || a.time!.localeCompare(b.time!));
     if (!schedules.length) return point;
 
     const resolved = schedules.flatMap(schedule => {
@@ -69,12 +72,15 @@ export function applyScheduledMaintenance(
         return [{ schedule, keys: new Set(devices.map(maintenanceDeviceKey)) }];
       } catch { return []; } // Malformed partial selections must never expand to all devices.
     });
+    const overdue = resolved.filter(({ schedule, keys }) => schedule.date < today
+      && (schedule.selectedDevices == null || keys.size > 0));
+    const pending = overdue.length ? { ...point, overdueMaintenanceDate: overdue[0].schedule.date } : point;
     const devices = point.maintenanceDevices || [];
     if (!devices.length) {
       const next = resolved.find(({ schedule }) => schedule.selectedDevices == null
         && (!point.lastMaintenanceDate || schedule.date > point.lastMaintenanceDate))?.schedule;
-      return next ? { ...point, status: "scheduled", scheduledMaintenanceDate: next.date,
-        scheduledMaintenanceTime: next.time!.slice(0, 5) } : point;
+      return next ? { ...pending, status: "scheduled", scheduledMaintenanceDate: next.date,
+        scheduledMaintenanceTime: next.time!.slice(0, 5) } : pending;
     }
     const maintenanceDevices = devices.map(device => {
       if (device.status === "optOut") return device;
@@ -84,10 +90,11 @@ export function applyScheduledMaintenance(
         scheduledMaintenanceTime: next.time!.slice(0, 5) } : device;
     });
     const first = maintenanceDevices.filter(device => device.status === "scheduled")
-      .sort((a, b) => a.scheduledMaintenanceDate!.localeCompare(b.scheduledMaintenanceDate!)
+      .sort((a, b) => priority(a.scheduledMaintenanceDate!) - priority(b.scheduledMaintenanceDate!)
+        || a.scheduledMaintenanceDate!.localeCompare(b.scheduledMaintenanceDate!)
         || a.scheduledMaintenanceTime!.localeCompare(b.scheduledMaintenanceTime!))[0];
-    if (!first) return point;
-    return { ...point, maintenanceDevices, status: maintenanceDeviceSchedule(maintenanceDevices).status,
+    if (!first) return pending;
+    return { ...pending, maintenanceDevices, status: maintenanceDeviceSchedule(maintenanceDevices).status,
       scheduledMaintenanceDate: first.scheduledMaintenanceDate, scheduledMaintenanceTime: first.scheduledMaintenanceTime };
   });
 }

@@ -111,6 +111,7 @@ export function cleanQuoteItems(items?: QuoteItem[]): QuoteItem[] {
     productName: item.productName || (!isExtraQuoteItem(item) && isKnownProductId(item.productId) ? prod(item.productId).name : undefined),
     customName: item.customName?.trim() || undefined,
     customPrice: item.customPrice === "" ? undefined : item.customPrice,
+    ...(item.estimatedPrice ? { estimatedPrice: true } : {}),
     customInstallPrice: item.customInstallPrice === "" ? undefined : item.customInstallPrice,
     isManual: isExtraQuoteItem(item) || item.isManual || !item.productId,
     ...(item.itemType === "climate" || item.itemType === "extra" ? { itemType: item.itemType } : {}),
@@ -119,6 +120,22 @@ export function cleanQuoteItems(items?: QuoteItem[]): QuoteItem[] {
 
 export function climateQuoteItems(items?: QuoteItem[]) {
   return cleanQuoteItems(items).filter((item) => !isExtraQuoteItem(item));
+}
+
+// Accept the displayed variant, including its quantity and installation share.
+// The original array remains available to the customer and the document archive.
+export function acceptedInstallationItem(options: QuoteItem[], index?: number): QuoteItem | undefined {
+  const item = index === undefined ? undefined : options[index];
+  if (!item || isExtraQuoteItem(item) || !isQuoteItemFilled(item)
+    || !Number.isSafeInteger(item.quantity) || Number(item.quantity) < 1) return undefined;
+  const unit = itemUnitPrice(item);
+  if (!Number.isFinite(unit) || unit < 0 ||
+      ((item.customPrice == null || item.customPrice === "" || item.estimatedPrice) && !isKnownProductId(item.productId))) return undefined;
+  return { ...cleanQuoteItems([item])[0], customPrice: unit, customInstallPrice: itemInstallPrice(item), estimatedPrice: undefined };
+}
+
+export function unresolvedInstallationChoice(work: Customer) {
+  return work.quotePricingMode === "alternatives" && work.quoteItems?.length > 1 && !work.stockDeducted;
 }
 
 export function prod(id: string) {
@@ -240,7 +257,8 @@ export function quoteItemFromRow(row: any): QuoteItem {
     productId: extra ? "" : description.productId || matchedProduct?.id || "",
     productName: row.product_name || matchedProduct?.name,
     quantity: Number(row.quantity || 1),
-    customPrice: Number(row.unit_price ?? matchedProduct?.price ?? 0),
+    customPrice: row.unit_price == null || row.unit_price === "" ? undefined : Number(row.unit_price),
+    ...(description.estimatedPrice || row.unit_price == null || row.unit_price === "" ? { estimatedPrice: true } : {}),
     customInstallPrice: description.installPrice,
     customName: !extra && (description.productId || matchedProduct) ? undefined : row.product_name,
     isManual: extra || !description.productId && !matchedProduct,
@@ -256,6 +274,7 @@ function parseQuoteItemDescription(value: unknown) {
   return {
     productId,
     installPrice: Number.isFinite(installPrice) ? installPrice : undefined,
+    estimatedPrice: parts.includes("price_source=estimate"),
     itemType: parts.includes("item_type=extra") ? "extra" as const : parts.includes("item_type=climate") ? "climate" as const : undefined,
   };
 }
@@ -264,7 +283,7 @@ function quoteItemDescription(item: QuoteItem) {
   const productId = isExtraQuoteItem(item) ? "" : item.productId || "";
   const installPrice = itemInstallPrice(item);
   const itemType = item.itemType === "extra" || item.itemType === "climate" ? `|item_type=${item.itemType}` : "";
-  return `${productId}|install_price=${installPrice}${itemType}`;
+  return `${productId}|install_price=${installPrice}${itemType}${item.estimatedPrice ? "|price_source=estimate" : ""}`;
 }
 
 export function quoteItemToRow(item: QuoteItem, quoteId: string) {

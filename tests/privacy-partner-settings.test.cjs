@@ -118,7 +118,7 @@ function saveScenario(options = {}) {
   const serverParty = party("Szerveren visszaellenőrzött partner");
   const candidate = { userId: PARTNER_USER, workspaceId: PARTNER_WORKSPACE, workspaceName: "Partner munkaterülete", party: serverParty, issues: [] };
   const f = h.functions(["currentWorkspaceId", "saveWorkspaceSettings"], {
-    ...settings, activeWorkspace, activeWorkspaceIdRef, user: { id: "55555555-5555-4555-8555-555555555555" },
+    ...settings, activeWorkspace, activeWorkspaceIdRef, workspaceSettings: settings.defaultWorkspaceSettings(activeWorkspace), user: { id: "55555555-5555-4555-8555-555555555555" },
     beginAction: key => { if (pendingActions.has(key)) return false; pendingActions.add(key); return true; },
     endAction: key => pendingActions.delete(key),
     setWorkspaceSettingsBusy: value => { state.busy = value; },
@@ -133,7 +133,11 @@ function saveScenario(options = {}) {
     },
     supabase: database(op => {
       assert.equal(op.table, "workspace_settings", "Partner selection must never write memberships, jobs or signed documents");
-      assert.equal(op.method, "upsert");
+      if (op.method === "select") {
+        assert.equal(op.filters.workspace_id, SOURCE_WORKSPACE);
+        return { data: null, error: null };
+      }
+      assert.equal(op.method, "insert");
       state.writes.push(op);
       return options.write ? options.write(op) : { data: op.value, error: null };
     }),

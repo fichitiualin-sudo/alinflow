@@ -62,14 +62,16 @@ function fixture({ rejectedEmail = false, rejectedDocumentWrites = 0 } = {}) {
     return { data: copy(operation.single ? data[0] || null : data), error: null };
   });
   supabase.rpc = async (name, params) => {
-    if (name === "save_appointment_with_resources") {
+    if (name === "save_scheduled_work") {
       assert.equal(params.p_customer_id, customerId);
       assert.equal(params.p_quote_id, quoteId);
+      assert.equal(params.p_accept_alternative, false);
+      assert.ok(params.p_items.length);
       tables.appointments[0] = { id: appointmentId, customer_id: customerId, quote_id: quoteId,
         created_at: new Date().toISOString(), appointment_type: params.p_appointment_type,
         scheduled_date: params.p_scheduled_date, status: params.p_status };
       tables.quotes[0].appointment_id = appointmentId;
-      return { data: { appointment_id: appointmentId }, error: null };
+      return { data: { appointment_id: appointmentId, quote_id: quoteId }, error: null };
     }
     assert.equal(name, "save_quote_with_items");
     assert.equal(params.p_workspace_id, workspaceId);

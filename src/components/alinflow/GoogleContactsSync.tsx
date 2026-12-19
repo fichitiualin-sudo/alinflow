@@ -7,6 +7,7 @@ export type GoogleContactsStatus = {
   status: "active" | "paused" | "reauth_required" | null;
   linkedCount: number; coveredCustomerCount?: number; pendingCount: number; errorCount: number;
   lastSyncedAt: string | null; lastError: string | null;
+  lastSuccessAt?: string | null;
 };
 export type ContactPreviewItem = {
   customerId: string; name: string; phone: string; email: string; address: string; notes: string; sourceHash: string;

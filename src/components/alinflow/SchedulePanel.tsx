@@ -2,8 +2,8 @@
 
 import { MaintenanceDevicePicker } from "./MaintenanceDevicePicker";
 import type { MaintenanceDeviceSelection, AppointmentType, CalendarMode, ClimateProduct, Customer, QuoteItem } from "@/lib/alinflow/types";
-import { climateSummary, isCustomQuoteItem, itemName, itemUnitPrice, sortProducts } from "@/lib/alinflow/products";
-import { displayAddress } from "@/lib/alinflow/format";
+import { acceptedInstallationItem, isCustomQuoteItem, itemName, itemTotal, itemUnitPrice, sortProducts } from "@/lib/alinflow/products";
+import { ft } from "@/lib/alinflow/format";
 import { Back, Btn, Card, Gradient, InfoRow, Layout, Main, Shell, Side } from "@/components/alinflow/LayoutPrimitives";
 import { AppointmentTimePicker } from "@/components/alinflow/AppointmentTimePicker";
 import { AppointmentItemsEditor } from "@/components/alinflow/AppointmentItemsEditor";
@@ -24,6 +24,9 @@ type SchedulePanelProps = {
   freeSlots: string[];
   freeStartTimes: string[];
   quoteItems: QuoteItem[];
+  bookingItems?: QuoteItem[];
+  chosenIndex?: number;
+  onChooseAlternative?: (index: number) => void;
   products: ClimateProduct[];
   maintenanceInstallationWorks: Customer[];
   maintenanceInstallationIds: string[];
@@ -89,6 +92,9 @@ export function SchedulePanel({
   freeSlots,
   freeStartTimes,
   quoteItems,
+  bookingItems = quoteItems,
+  chosenIndex,
+  onChooseAlternative,
   products,
   maintenanceInstallationWorks,
   maintenanceInstallationIds,
@@ -128,6 +134,26 @@ export function SchedulePanel({
       <fieldset disabled={busy} aria-busy={busy} className="min-w-0 border-0 p-0 disabled:pointer-events-none">
       <Layout>
         <Main>
+          {onChooseAlternative ? (
+            <Card title="Melyik ajánlatot fogadta el az ügyfél?">
+              <p className="mb-3 text-sm text-slate-300">Csak a kiválasztott klímát foglaljuk le. A többi változat megmarad a dokumentumok között.</p>
+              <div className="space-y-2">
+                {quoteItems.map((item, index) => {
+                  if (item.itemType === "extra") return null;
+                  const accepted = acceptedInstallationItem(quoteItems, index);
+                  return <label key={index} className={`flex cursor-pointer items-center gap-3 rounded-2xl border p-4 ${index === chosenIndex ? "border-emerald-400 bg-emerald-400/10" : "border-white/10 bg-white/5"}`}>
+                    <input type="radio" name="accepted-climate" className="h-5 w-5 shrink-0 accent-emerald-600"
+                      checked={index === chosenIndex} disabled={!accepted} onChange={() => onChooseAlternative(index)} />
+                    <span className="min-w-0 break-words">
+                      <strong className="block">{itemName(item)}</strong>
+                      <span className="text-sm text-slate-300">{accepted ? `${accepted.quantity} db · ${ft(itemTotal(accepted))} szereléssel együtt` : "Pontosítsd a típust, az árat és a darabszámot."}</span>
+                      {item.estimatedPrice ? <span className="block text-xs text-amber-200">Becsült ár. A kiválasztással és mentéssel ezt az árat fogadod el.</span> : null}
+                    </span>
+                  </label>;
+                })}
+              </div>
+            </Card>
+          ) : null}
           <Calendar
             mode={mode}
             date={calDate}
@@ -140,13 +166,14 @@ export function SchedulePanel({
             onOpen={onOpenCustomer}
           />
           <Card title="Szabad időpontok">
-            <AppointmentTimePicker appointmentType={appointmentType} items={quoteItems} time={scheduleTime}
+            <AppointmentTimePicker appointmentType={appointmentType} items={bookingItems} time={scheduleTime}
               recommendedTimes={freeSlots} availableTimes={freeStartTimes} onChange={onSetScheduleTime} />
           </Card>
         </Main>
         <Side>
           <Gradient title="Kiválasztott időpont" value={`${appointmentTypeLabel(appointmentType)} · ${scheduleDate.replaceAll("-", ".")} · ${timeAvailable ? shownTime : "Válassz szabad időpontot"}`} />
-          <Card title={appointmentDetailsTitle}>
+          <Card title={onChooseAlternative ? "Ajánlati változatok szerkesztése" : appointmentDetailsTitle}>
+            {onChooseAlternative ? <p className="mb-3 text-sm text-slate-300">Módosítás után válaszd ki újra a megrendelt klímát.</p> : null}
             {appointmentType === "other" ? <AppointmentItemsEditor extraOnly items={quoteItems} products={products} onChange={onChangeQuoteItems} /> : null}
             {isInstallation ? (
               <>
@@ -210,7 +237,8 @@ export function SchedulePanel({
               />
               <span>Tájékoztató email küldése az ügyfélnek az időpont rögzítésekor</span>
             </label>
-            <Btn color="green" disabled={busy || !timeAvailable} onClick={onSaveSchedule}>
+            {onChooseAlternative && !bookingItems.length ? <p role="status" className="mb-3 text-sm font-bold text-amber-200">A mentéshez előbb válassz egy ajánlatot.</p> : null}
+            <Btn color="green" disabled={busy || !timeAvailable || Boolean(onChooseAlternative && !bookingItems.length)} onClick={onSaveSchedule}>
               {appointmentEmailBusy ? "Mentés és email küldés..." : saving ? "Időpont mentése..." : isExistingSchedule ? `${appointmentTypeLabel(appointmentType)} időpont frissítése` : `${appointmentTypeLabel(appointmentType)} időpont mentése`}
             </Btn>
           </Card>

@@ -43,22 +43,22 @@ function quoteLine(name: unknown, qty: unknown, unit: unknown, total: unknown): 
 }
 
 type SentRow = {
+  customer_id: string;
   id: string; quote_id: string | null; appointment_id: string | null; issued_at: string; sent_at: string;
   recipient: string; pricing_mode: string; items: unknown; total_amount: unknown;
 };
 type SavedRow = {
+  customer_id: string;
   id: string; appointment_id: string | null; updated_at: string | null; created_at: string | null;
   notes: string | null; total_amount: unknown;
   quote_items: { product_name: string; quantity: unknown; unit_price: unknown; total_price: unknown }[] | null;
 };
 
-async function sentQuotes(workspaceId: string, customerId: string): Promise<ScopedVersion[]> {
-  const result = await readAllRows<SentRow>((from, to) => supabase.from("quote_delivery_history")
-    .select("id,quote_id,appointment_id,issued_at,sent_at,recipient,pricing_mode,items,total_amount")
-    .eq("workspace_id", workspaceId).eq("customer_id", customerId).not("sent_at", "is", null)
-    .order("id").range(from, to));
-  if (result.error) throw result.error;
-  return result.data.map(row => ({
+const sentFields = "id,customer_id,quote_id,appointment_id,issued_at,sent_at,recipient,pricing_mode,items,total_amount";
+const savedFields = "id,customer_id,appointment_id,updated_at,created_at,notes,total_amount,quote_items(product_name,quantity,unit_price,total_price)";
+
+function sentVersion(row: SentRow): ScopedVersion {
+  return {
     id: row.id, kind: "sent", quoteId: row.quote_id, appointmentId: row.appointment_id,
     timestamp: row.sent_at, issuedAt: row.issued_at, recipient: row.recipient,
     alternatives: row.pricing_mode === "alternatives", total: nonnegative(row.total_amount),
@@ -66,30 +66,84 @@ async function sentQuotes(workspaceId: string, customerId: string): Promise<Scop
       ...quoteLine(item?.name, item?.quantity, item?.unitPrice, item?.totalPrice),
       ...(typeof item?.productUrl === "string" ? { productUrl: item.productUrl } : {}),
     })),
-  }));
+  };
 }
 
-async function savedQuotes(workspaceId: string, customerId: string): Promise<ScopedVersion[]> {
-  const result = await readAllRows<SavedRow>((from, to) => supabase.from("quotes")
-    .select("id,appointment_id,updated_at,created_at,notes,total_amount,quote_items(product_name,quantity,unit_price,total_price)")
-    .eq("workspace_id", workspaceId).eq("customer_id", customerId).eq("quote_items.workspace_id", workspaceId)
-    .order("id").range(from, to));
-  if (result.error) throw result.error;
-  return result.data.map(row => ({
+function savedVersion(row: SavedRow): ScopedVersion {
+  return {
     id: row.id, kind: "saved", quoteId: row.id, appointmentId: row.appointment_id,
     timestamp: row.updated_at || row.created_at, alternatives: quotePricingModeFromNotes(row.notes) === "alternatives",
     total: nonnegative(row.total_amount),
     items: (row.quote_items ?? []).map(item => quoteLine(item.product_name, item.quantity, item.unit_price, item.total_price)),
-  }));
+  };
 }
 
-export async function loadQuoteDocuments(workspaceId: string, customerId: string) {
-  const [sent, saved] = await Promise.allSettled([sentQuotes(workspaceId, customerId), savedQuotes(workspaceId, customerId)]);
-  return {
-    sent: sent.status === "fulfilled" ? sent.value : [],
-    saved: saved.status === "fulfilled" ? saved.value : [],
-    failed: sent.status === "rejected" || saved.status === "rejected",
-  };
+export type QuoteSources = { sent: ScopedVersion[]; saved: ScopedVersion[]; failed: boolean };
+
+// Keep server-side pagination limits, even when the API returns fewer than 500 rows.
+// Exact counts avoid fetching an extra empty page for each nonempty collection.
+async function pageRows<T>(read: (from: number, to: number) => PromiseLike<{
+  data: T[] | null; error: unknown; count?: number | null;
+}>) {
+  const rows: T[] = [];
+  for (;;) {
+    const result = await read(rows.length, rows.length + 499);
+    if (result.error) throw result.error;
+    if (!result.data?.length) return rows;
+    rows.push(...result.data);
+    if (result.count != null && rows.length >= result.count) return rows;
+  }
+}
+
+export async function loadQuoteDocumentPage(workspaceId: string, customers: string[]) {
+  const ids = [...new Set(customers.filter(Boolean))];
+  const byCustomer = new Map<string, QuoteSources>();
+  if (!workspaceId || !ids.length) return byCustomer;
+  const [sent, saved] = await Promise.allSettled([
+    pageRows<SentRow>((from, to) => {
+      const q = supabase.from("quote_delivery_history").select(sentFields, { count: "exact" })
+        .eq("workspace_id", workspaceId).not("sent_at", "is", null);
+      return (ids.length === 1 ? q.eq("customer_id", ids[0]) : q.in("customer_id", ids)).order("id").range(from, to);
+    }),
+    pageRows<SavedRow>((from, to) => {
+      const q = supabase.from("quotes").select(savedFields, { count: "exact" })
+        .eq("workspace_id", workspaceId).eq("quote_items.workspace_id", workspaceId);
+      return (ids.length === 1 ? q.eq("customer_id", ids[0]) : q.in("customer_id", ids)).order("id").range(from, to);
+    }),
+  ]);
+  const failed = sent.status === "rejected" || saved.status === "rejected";
+  for (const id of ids) byCustomer.set(id, { sent: [], saved: [], failed });
+  const owner = (id: string) => byCustomer.get(id || (ids.length === 1 ? ids[0] : ""));
+  if (sent.status === "fulfilled") for (const row of sent.value) owner(row.customer_id)?.sent.push(sentVersion(row));
+  if (saved.status === "fulfilled") for (const row of saved.value) owner(row.customer_id)?.saved.push(savedVersion(row));
+  return byCustomer;
+}
+
+export async function loadQuoteDocuments(workspaceId: string, customerId: string): Promise<QuoteSources> {
+  return (await loadQuoteDocumentPage(workspaceId, [customerId])).get(customerId)
+    ?? { sent: [], saved: [], failed: true };
+}
+
+export async function loadArchivedVersion(workspaceId: string, customerId: string, id: string) {
+  const { data, error } = await supabase.from("quote_delivery_history").select(sentFields)
+    .eq("workspace_id", workspaceId).eq("customer_id", customerId).eq("id", id).not("sent_at", "is", null).maybeSingle();
+  if (error || !data?.sent_at || data.customer_id !== customerId || data.id !== id) {
+    throw new Error("Az eredeti ajánlat nem érhető el. Frissítsd az előzményeket.");
+  }
+  return sentVersion(data);
+}
+
+export type OutgoingQuote = Pick<SentRow, "id" | "customer_id" | "sent_at" | "recipient" | "pricing_mode" | "total_amount">;
+
+export async function loadOutgoingQuotes(workspaceId: string) {
+  if (!workspaceId) throw new Error("Válassz munkaterületet.");
+  // Only metadata is needed for search. Fetch the immutable items when opening that delivery.
+  const result = await readAllRows<OutgoingQuote>((from, to) => supabase.from("quote_delivery_history")
+    .select("id,customer_id,sent_at,recipient,pricing_mode,total_amount")
+    .eq("workspace_id", workspaceId).not("sent_at", "is", null)
+    .order("sent_at", { ascending: false }).order("id").range(from, to));
+  if (result.error) throw result.error;
+  return result.data;
 }
 
 function contentKey(document: ScopedVersion, appointmentId: string | null) {
