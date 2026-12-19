@@ -5,12 +5,16 @@ import { AppointmentSmsRemindersButton } from "@/components/alinflow/Appointment
 import type { CalendarMode, Customer } from "@/lib/alinflow/types";
 import { cleanQuoteItems, itemName, itemQuantity } from "@/lib/alinflow/products";
 import { iso } from "@/lib/alinflow/format";
-import { calLabel, googleCalendarHref, weekStart } from "@/lib/alinflow/calendar";
+import { calLabel, calendarDays, googleCalendarHref } from "@/lib/alinflow/calendar";
 import { appointmentTimeRangeLabel, appointmentTypeLabel, appointmentWorkSummary, isInstallationAppointment, normalizeAppointmentType } from "@/lib/alinflow/appointments";
 import { isSmsReminderAppointment, smsReminderToday } from "@/lib/alinflow/sms-reminders";
 import type { GoogleCalendarStatus } from "@/components/alinflow/GoogleCalendarSync";
 
+import { FieldCalendar } from "./FieldCalendar";
+
 type CalendarProps = {
+  onBrowse?: (date: Date) => void;
+  loading?: boolean;
   workspaceId?: string;
   userId?: string;
   mode: CalendarMode;
@@ -89,6 +93,8 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 export function Calendar({
   workspaceId,
   userId,
+  onBrowse,
+  loading,
   mode,
   date,
   customers,
@@ -104,28 +110,20 @@ export function Calendar({
   manualCalendarEmail,
   managedCalendarAppointmentIds,
 }: CalendarProps) {
-  const start = weekStart(date);
   const smsToday = smsReminderToday();
   const weekdayNames = ["Hétfő", "Kedd", "Szerda", "Csütörtök", "Péntek", "Szombat", "Vasárnap"];
   const days = useMemo(() => {
-    if (mode === "week") {
-      return Array.from({ length: 7 }, (_, index) => {
-        const day = new Date(start);
-        day.setDate(start.getDate() + index);
-        return { d: day, current: true };
-      });
+    const byDate = new Map<string, Customer[]>();
+    for (const customer of customers) {
+      if (!customer.date) continue;
+      const group = byDate.get(customer.date);
+      if (group) group.push(customer);
+      else byDate.set(customer.date, [customer]);
     }
-
-    const first = new Date(date.getFullYear(), date.getMonth(), 1);
-    const offset = (first.getDay() + 6) % 7;
-    const last = new Date(date.getFullYear(), date.getMonth() + 1, 0);
-    const total = Math.ceil((offset + last.getDate()) / 7) * 7;
-
-    return Array.from({ length: total }, (_, index) => {
-      const day = new Date(date.getFullYear(), date.getMonth(), index - offset + 1);
-      return { d: day, current: day.getMonth() === date.getMonth() };
-    });
-  }, [mode, date, start]);
+    return calendarDays(mode, date).map(day => ({
+      ...day, jobs: sortJobsByTime(byDate.get(iso(day.d)) || []),
+    }));
+  }, [mode, date, customers]);
   const calendarNotice = googleCalendarError || googleCalendar?.lastError
     ? "A Google Naptár frissítése várakozik. Részletek a Beállításokban."
     : googleCalendar?.status === "paused" ? "Google Naptár: a szinkronizálás szünetel."
@@ -133,13 +131,48 @@ export function Calendar({
     : googleCalendar?.connected && googleCalendar.pending > 0 ? `Google Naptár: ${googleCalendar.pending} frissítés várakozik.`
     : "";
 
+  const syncIndicator = !selectable && googleCalendar?.connected && !calendarNotice ? <span className="mr-auto inline-flex items-center gap-1 text-xs font-bold text-emerald-200" title="Új időpontok automatikus mentése a Google Naptárba" aria-label="Új időpontok automatikus mentése a Google Naptárba"><span aria-hidden="true">✓</span> Google Naptár</span> : null;
+  const smsToolbar = !selectable && workspaceId && userId ? <AppointmentSmsRemindersButton key={`${workspaceId}:${userId}`} workspaceId={workspaceId} userId={userId} compact /> : null;
+
+  function renderActions(job: Customer) {
+    return !selectable && (mode === "week" || (workspaceId && userId && isSmsReminderAppointment(job, smsToday))) ? (
+      <div className="mt-2 flex flex-wrap items-center gap-1">
+        {mode === "week" && job.activeAppointmentId && managedCalendarAppointmentIds?.has(job.activeAppointmentId) ? (
+          <p className="text-[10px] font-bold opacity-80">Google Naptár-szinkron</p>
+        ) : mode === "week" ? (
+          <a
+            href={googleCalendarHref(job, manualCalendarEmail)}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(event) => event.stopPropagation()}
+            className="calendar-add-link inline-flex shrink-0 items-center justify-center rounded-full border border-amber-200/20 bg-amber-300/15 px-2 py-1 text-[10px] md:px-1 md:text-[9px] font-black text-amber-100 transition hover:bg-amber-300/25"
+            title={manualCalendarEmail ? `Hozzáadás Google Naptárhoz · ${manualCalendarEmail}` : "Hozzáadás Google Naptárhoz"}
+          >
+            + Naptár
+          </a>
+        ) : null}
+        {workspaceId && userId && isSmsReminderAppointment(job, smsToday) ? (
+          <AppointmentSmsRemindersButton key={`${workspaceId}:${userId}:${job.activeAppointmentId}`}
+            workspaceId={workspaceId} userId={userId} appointmentId={job.activeAppointmentId} customerId={job.id} calendarCard />
+        ) : null}
+      </div>
+    ) : null;
+  }
+
+  if (onBrowse && !selectable) {
+    return <FieldCalendar mode={mode} date={date} days={days} loading={loading}
+      onMode={onMode} onStep={onStep} onBrowse={onBrowse} onOpen={onOpen} onCreate={onCreate}
+      syncIndicator={syncIndicator} smsToolbar={smsToolbar} notice={calendarNotice}
+      statusStyle={calendarStatusStyle} renderActions={renderActions} />;
+  }
+
   return (
     <Card title={selectable ? "Válassz napot a naptárból" : mode === "week" ? "Heti naptár" : "Havi naptár"}>
       {!selectable && calendarNotice ? <p role="status" className="mb-3 text-sm font-bold text-amber-200">{calendarNotice}</p> : null}
       <div className="mb-5 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {!selectable && googleCalendar?.connected && !calendarNotice ? <span className="mr-auto inline-flex items-center gap-1 text-xs font-bold text-emerald-200" title="Új időpontok automatikus mentése a Google Naptárba" aria-label="Új időpontok automatikus mentése a Google Naptárba"><span aria-hidden="true">✓</span> Google Naptár</span> : null}
-          {!selectable && workspaceId && userId ? <AppointmentSmsRemindersButton key={`${workspaceId}:${userId}`} workspaceId={workspaceId} userId={userId} compact /> : null}
+          {syncIndicator}
+          {smsToolbar}
           <div className="flex gap-2">
             <button onClick={() => onMode("week")} className={mode === "week" ? "tab-active" : "tab"}>Heti</button>
             <button onClick={() => onMode("month")} className={mode === "month" ? "tab-active" : "tab"}>Havi</button>
@@ -159,9 +192,8 @@ export function Calendar({
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-7">
-        {days.map(({ d, current }) => {
+        {days.map(({ d, current, jobs }) => {
           const dayIso = iso(d);
-          const jobs = sortJobsByTime(customers.filter((customer) => customer.date === dayIso));
           const isSelected = selectable && selectedDate === dayIso;
           const weekdayName = weekdayNames[(d.getDay() + 6) % 7];
 
@@ -202,28 +234,7 @@ export function Calendar({
                       <p className="truncate text-xs opacity-70 md:text-[11px]">{job.city}</p>
                       <CalendarTypeStatus job={job} />
                     </button>
-                    {!selectable && (mode === "week" || (workspaceId && userId && isSmsReminderAppointment(job, smsToday))) ? (
-                      <div className="mt-2 flex flex-wrap items-center gap-1">
-                        {mode === "week" && job.activeAppointmentId && managedCalendarAppointmentIds?.has(job.activeAppointmentId) ? (
-                          <p className="text-[10px] font-bold opacity-80">Google Naptár-szinkron</p>
-                        ) : mode === "week" ? (
-                          <a
-                            href={googleCalendarHref(job, manualCalendarEmail)}
-                            target="_blank"
-                            rel="noreferrer"
-                            onClick={(event) => event.stopPropagation()}
-                            className="calendar-add-link inline-flex shrink-0 items-center justify-center rounded-full border border-amber-200/20 bg-amber-300/15 px-2 py-1 text-[10px] md:px-1 md:text-[9px] font-black text-amber-100 transition hover:bg-amber-300/25"
-                            title={manualCalendarEmail ? `Hozzáadás Google Naptárhoz · ${manualCalendarEmail}` : "Hozzáadás Google Naptárhoz"}
-                          >
-                            + Naptár
-                          </a>
-                        ) : null}
-                        {workspaceId && userId && isSmsReminderAppointment(job, smsToday) ? (
-                          <AppointmentSmsRemindersButton key={`${workspaceId}:${userId}:${job.activeAppointmentId}`}
-                            workspaceId={workspaceId} userId={userId} appointmentId={job.activeAppointmentId} customerId={job.id} calendarCard />
-                        ) : null}
-                      </div>
-                    ) : null}
+                    {renderActions(job)}
                   </div>
                 ))}
               </div>

@@ -1,0 +1,179 @@
+/* The dashboard calendar fills the work area. The classic calendar and the
+   appointment form retain their own styles and selection behaviour. */
+.fc-board {
+  --fc-bg:#102032; --fc-cell:#0b1929; --fc-line:#2b4056; --fc-ink:#eff8ff;
+  --fc-muted:#afc2d6; --fc-accent:#64e3d3; --fc-on:#082c2a; --fc-picked:#123a42;
+  --fc-install:#8bc9ff; --fc-maint:#61e5d1; --fc-survey:#ff9ebe; --fc-other:#ffc088;
+  background:var(--fc-bg);color:var(--fc-ink);border:1px solid var(--fc-line);
+  padding:clamp(16px,2vw,30px);border-radius:24px;
+  font:500 16px/1.35 "Instrument Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  container:calendar / inline-size;
+}
+html[data-theme="light"] .fc-board {
+  --fc-bg:#fff; --fc-cell:#f7fafc; --fc-line:#d8e4ed; --fc-ink:#102941;
+  --fc-muted:#526678; --fc-accent:#006e68; --fc-on:#fff; --fc-picked:#e0f6f2;
+  --fc-install:#135fa2; --fc-maint:#007565; --fc-survey:#ac2258; --fc-other:#9c4a0a;
+}
+.fc-board [data-kind=installation]{--trade:var(--fc-install)}
+.fc-board [data-kind=maintenance]{--trade:var(--fc-maint)}
+.fc-board [data-kind=survey]{--trade:var(--fc-survey)}
+.fc-board [data-kind=other]{--trade:var(--fc-other)}
+.fc-board :is(button,a){touch-action:manipulation;min-height:44px;font-weight:650}
+.fc-board :is(button,a):focus-visible{outline:3px solid var(--fc-accent);outline-offset:2px;z-index:1}
+.fc-board button:disabled{opacity:.55}
+.fc-board svg{flex:none}
+.fc-top,.fc-top h2,.fc-services,.fc-switch,.fc-nav,.fc-nav button,.fc-legend,.fc-legend span,
+.fc-details,.fc-details button,.fc-number,.fc-visit,.fc-time>span,.fc-mini>span,.fc-dots {display:flex;align-items:center}
+.fc-top{gap:20px;flex-wrap:wrap}
+.fc-top h2{gap:10px;font-size:28px;line-height:1.15;letter-spacing:-.04em;font-weight:700}
+.fc-top h2 svg,.fc-services>span{color:var(--fc-accent);margin-right:0}
+.fc-services{gap:18px;margin-left:auto;flex-wrap:wrap}
+.fc-services>button{padding-inline:13px!important;border-radius:12px}
+.fc-switch{background:var(--fc-cell);padding:3px;gap:3px;border-radius:14px;border:1px solid var(--fc-line)}
+.fc-switch button{min-width:83px;padding:5px 15px;border-radius:10px;font-size:15px}
+.fc-switch [aria-pressed=true],.fc-details button{background:var(--fc-accent);color:var(--fc-on)}
+.fc-notice{margin-top:12px;color:var(--fc-other);font-size:15px}
+.fc-nav{gap:8px;margin:17px 0 15px}
+.fc-nav h3{min-width:260px;padding-inline:8px;text-align:center;font-size:22px;font-weight:700;letter-spacing:-.03em;line-height:1.2}
+.fc-nav button{min-width:44px;justify-content:center;border:1px solid var(--fc-line);border-radius:12px}
+.fc-nav button:last-of-type{padding:0 18px;color:var(--fc-accent)}
+.fc-nav>span{margin-left:auto;color:var(--fc-muted);font-weight:650;font-size:15px}
+.fc-cell:hover,.fc-board button:is(.fc-switch button,.fc-nav button):not([aria-pressed=true]):hover{background-color:var(--fc-picked)}
+.fc-body{display:grid;align-items:start;gap:22px}
+.fc-body>*{min-width:0}
+.fc-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.fc-weekday{text-align:center;color:var(--fc-muted);font-size:15px;font-weight:650;padding:4px 0}
+.fc-weekday b{display:none}
+.fc-cell{position:relative;min-width:0;padding:5px 7px 8px;
+  background:var(--fc-cell);border:1px solid var(--fc-line);border-radius:14px;text-align:left}
+.fc-date{display:flex;flex-direction:column;justify-content:center;align-items:stretch;width:100%;min-width:0}
+.fc-date:before{content:"";position:absolute;inset:0;border-radius:inherit}
+.fc-cell[data-outside=true]{color:var(--fc-muted);background:transparent}
+.fc-cell:has(.fc-date[aria-pressed=true]){background:var(--fc-picked);border-color:var(--fc-accent);box-shadow:inset 0 0 0 1px var(--fc-accent)}
+.fc-date[aria-current=date] .fc-number b{box-shadow:inset 0 0 0 1px var(--fc-accent);color:var(--fc-accent)}
+.fc-date[aria-pressed=true] .fc-number b{background:var(--fc-accent);color:var(--fc-on)}
+.fc-number{justify-content:space-between;gap:2px;margin-bottom:3px}
+.fc-number b{display:grid;place-items:center;min-width:35px;height:35px;border-radius:50%;font-size:21px;letter-spacing:-.025em}
+.fc-count{color:var(--fc-muted);font-size:14px;padding-right:4px}
+.fc-count:after{content:" munka"}
+.fc-previews{display:grid;gap:5px}
+.fc-previews button{position:relative;text-align:left}
+.fc-previews button:hover{box-shadow:inset 0 0 0 1px var(--trade,var(--fc-accent))}
+.fc-previews .fc-more{min-height:36px;border-radius:8px;text-align:center}
+.fc-agenda{scroll-margin:16px}
+.fc-mini{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;background:color-mix(in srgb,var(--trade) 11%,var(--fc-cell));border-left:3px solid var(--trade);border-radius:4px 10px 10px 4px;padding:8px 7px;font-size:14px;min-width:0}
+.fc-mini>span{gap:4px;font-weight:700;color:var(--trade);white-space:nowrap;letter-spacing:-.02em}
+.fc-mini>span .fc-end{margin-left:-4px}
+.fc-mini :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fc-mini small,.fc-more{font-size:13px;color:var(--fc-muted);font-weight:500}
+.fc-more{text-align:center}
+.fc-legend{gap:8px 22px;flex-wrap:wrap;margin-top:14px;font-size:14px;color:var(--fc-muted)}
+.fc-legend span{gap:6px}
+.fc-legend svg{color:var(--trade)}
+.fc-details{gap:8px;justify-content:space-between;border-top:1px solid var(--fc-line);padding:19px 0 13px}
+.fc-details h3{font-size:21px;font-weight:700;letter-spacing:-.03em;line-height:1.2}
+.fc-details p{color:var(--fc-muted);font-size:14px;margin-top:4px}
+.fc-details button{flex:none;gap:5px;border-radius:12px;padding:10px 15px}
+.fc-visit{border-radius:14px;gap:6px;min-width:0}
+.fc-visit+.fc-visit{margin-top:8px}
+.fc-expand{display:block;width:100%;margin-top:10px;border:1px solid var(--fc-line);border-radius:12px;color:var(--fc-accent)}
+.fc-visit:hover{box-shadow:inset 0 0 0 1px currentColor}
+.fc-open{flex:auto;min-width:0;display:grid;align-items:center;gap:16px;text-align:left;padding:14px 16px;border-radius:14px;
+  grid-template-columns:140px minmax(0,1fr) minmax(105px,18%) 18px;overflow-wrap:anywhere}
+.fc-time,.fc-where{display:grid;gap:3px;font-size:15px}
+.fc-time>span{gap:6px;font-size:14px}
+.fc-time strong,.fc-where strong{font-size:18px;letter-spacing:-.02em}
+.fc-where span,.fc-where small{font-weight:500}
+.fc-where small{font-size:14px}
+.fc-status{font-size:14px;font-weight:600}
+.fc-visit>div{margin:0;padding:6px 12px 6px 0;gap:6px;justify-content:flex-end;flex:none;max-width:210px}
+.fc-visit>div :is(a,button,p){font-size:13px;padding:7px 12px;line-height:1.2;border-radius:10px}
+.fc-visit>div p{opacity:1}
+.fc-dots{gap:3px;min-height:6px;justify-content:center}
+.fc-dots i{width:6px;height:6px;border-radius:50%;background:var(--trade)}
+.fc-board[data-mode=month] .fc-cell{padding:6px;gap:2px;min-height:74px;border-radius:10px}
+.fc-board[data-mode=month] .fc-count:after{content:none}
+.fc-board[data-mode=month] .fc-number b{font-size:18px;min-width:30px;height:30px}
+.fc-board[data-mode=month] .fc-date{height:100%;justify-content:space-between;gap:4px}
+@container calendar (min-width:960px){
+  .fc-board[data-mode=month] .fc-body{grid-template-columns:minmax(0,1.8fr) minmax(330px,1fr);gap:26px}
+  .fc-board[data-mode=month] .fc-details{border:0;padding-top:0}
+  .fc-board[data-mode=month] .fc-cell{min-height:83px;gap:3px;padding:9px}
+  .fc-board[data-mode=month] .fc-dots{justify-content:flex-start;padding:5px}
+  .fc-board[data-mode=month] .fc-count{font-size:15px}
+}
+.fc-agenda{container:agenda / inline-size}
+@container agenda (max-width:820px) {
+  .fc-visit{display:block}
+  .fc-open{width:100%;grid-template-columns:120px minmax(0,1fr) 18px;gap:5px 12px}
+  .fc-status{grid-column:2;grid-row:2}
+  .fc-open>svg{grid-column:3;grid-row:1/3}
+  .fc-visit>div{padding:0 12px 12px;max-width:none;justify-content:flex-start}
+}
+@container agenda (max-width:520px) {
+  .fc-open{display:flex;flex-wrap:wrap;gap:7px;padding:12px}
+  .fc-open>svg{margin-left:auto}
+  .fc-where,.fc-time{width:100%}
+  .fc-time{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px}
+  .fc-time>span,.fc-where span,.fc-where small,.fc-status{font-size:14px}
+  .fc-time strong,.fc-where strong{font-size:17px}
+  .fc-details h3{font-size:18px}
+  .fc-details button{padding:9px;font-size:14px}
+}
+@container calendar (max-width:1060px) {
+  .fc-mini>span svg{display:none}
+  .fc-count:after{content:none}
+}
+@container calendar (max-width:850px) {
+  .fc-end,.fc-mini small{display:none}
+  .fc-grid{gap:4px}
+  .fc-cell{padding:4px 3px;border-radius:10px}
+  .fc-mini{padding:7px 4px;font-size:13px}
+  .fc-weekday{font-size:14px}
+  .fc-services{gap:8px}
+  .fc-top{gap:12px}
+}
+@container calendar (max-width:685px) {
+  .fc-top{justify-content:space-between}
+  .fc-top h2{font-size:23px;gap:7px}
+  .fc-services{order:3;flex:1 0 100%;justify-content:space-between}
+  .fc-services:empty{display:none}
+  .fc-switch button{min-width:62px;padding:5px 10px}
+  .fc-nav{gap:6px;margin:12px 0}
+  .fc-nav h3{flex:auto;min-width:0;padding:0;font-size:18px}
+  .fc-nav>span{display:none}
+  .fc-nav button:last-of-type{padding:0 9px}
+  .fc-grid{gap:3px}
+  .fc-weekday b{display:inline}
+  .fc-weekday span,.fc-mini b{display:none}
+  .fc-number{flex-direction:column;justify-content:center;margin:0}
+  .fc-count{padding:0;font-size:13px}
+  .fc-previews .fc-mini{min-height:36px;display:block;border:0;border-radius:5px;padding:5px 0}
+  .fc-mini>span{display:block;font-size:clamp(11px,3.55cqw,14px);letter-spacing:-.04em;text-align:center}
+  .fc-cell{padding:4px 2px}
+  .fc-date .fc-number b,.fc-board[data-mode=month] .fc-number b{min-width:28px;height:28px;font-size:17px}
+  .fc-board[data-mode=month] .fc-cell{min-height:64px;padding:4px 0;gap:2px;justify-content:space-between}
+  .fc-legend{font-size:13px;gap:7px 14px}
+  .fc-legend span{gap:4px}
+  .fc-body{gap:12px}
+  .fc-details{padding:13px 0}
+}
+@container calendar (max-width:385px) {
+  .fc-top h2{font-size:21px}
+  .fc-top h2 svg{display:none}
+  .fc-top{gap:9px}
+  .fc-switch button{min-width:56px;padding:5px 7px;font-size:14px}
+  .fc-services{gap:5px}
+  .fc-services>button{padding-inline:6px!important}
+  .fc-nav h3{font-size:16px}
+  .fc-nav button{min-width:39px}
+  .fc-nav{gap:3px}
+  .fc-grid{gap:2px}
+  .fc-cell{padding:4px 0;border-radius:7px}
+  .fc-dots{gap:2px}
+  .fc-dots i{width:5px;height:5px}
+  .fc-legend{display:grid;grid-template-columns:1fr 1fr;gap:6px 4px}
+}
+@media(max-width:600px){
+  .fc-board{padding:12px 10px;border-radius:18px}
+}

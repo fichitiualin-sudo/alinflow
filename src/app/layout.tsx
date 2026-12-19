@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./workday.css";
+import "./field-calendar.css";
 
 export const metadata: Metadata = {
   title: "AlinFlow",

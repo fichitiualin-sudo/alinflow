@@ -126,6 +126,7 @@ import {
   sortCustomersBySchedule,
 } from "@/lib/alinflow/schedule";
 import { Calendar } from "@/components/alinflow/CalendarPanel";
+import { stepCalendarDate } from "@/lib/alinflow/calendar";
 import { WarehousePanel } from "@/components/alinflow/WarehousePanel";
 import { acceptedInstallationItem, unresolvedInstallationChoice } from "@/lib/alinflow/products";
 import { AllWorkReportsDocument, AppointmentConfirmationDocument, PurchaseDeclarationDocument, QuoteDocument, WorkReportDocument } from "@/components/alinflow/DocumentPreviewDocuments";
@@ -147,6 +148,7 @@ import { LoginScreen } from "@/components/alinflow/LoginScreen";
 import { Back, Btn, Card, Field, Gradient, InfoRow, Layout, Main, Shell, Side, StepButton, ThemeToggle } from "@/components/alinflow/LayoutPrimitives";
 import { Stats } from "@/components/alinflow/StatsPanel";
 import { WorkdayPanel } from "@/components/alinflow/WorkdayPanel";
+import { WorkdayIcon } from "@/components/alinflow/WorkdayIcon";
 import { TaskPanel, type TaskFilter } from "@/components/alinflow/TaskPanel";
 import { ArchivePanel } from "@/components/alinflow/ArchivePanel";
 import { QuotePreviewPanel } from "@/components/alinflow/QuotePreviewPanel";
@@ -4728,9 +4730,7 @@ function HomeContent() {
     return true;
   }
   function step(d:number) {
-    const n = new Date(calDate);
-    if (mode==="week") n.setDate(n.getDate()+d*7); else n.setMonth(n.getMonth()+d);
-    setCalDate(n);
+    setCalDate(current => stepCalendarDate(current, mode, d));
   }
   function addExtraQuoteItem() { setQuoteItems(prev=>[...prev, { productId: "", customName: "", customPrice: 0, customInstallPrice: 0, quantity: 1, isManual: true, itemType: "extra" }]); }
   async function saveSchedule(choiceIndex?: number) {
@@ -8258,12 +8258,12 @@ function HomeContent() {
           </div>
         </div>
         {!classicDashboard ? <div className="wd-links">
-          <button type="button" onClick={startNewCustomer}>+ Új ügyfél</button>
-          <button type="button" onClick={() => document.getElementById("ugyfelkereso")?.scrollIntoView()}>Ügyfélkereső</button>
-          <button type="button" onClick={() => navigateToView("maintenanceMap")}>Térkép</button>
-          <button type="button" onClick={() => navigateToView("documents")}>Dokumentumok</button>
-          <button type="button" onClick={() => navigateToView("archive")}>Lezárt ({archivedCustomers.length})</button>
-          <button type="button" onClick={() => navigateToView("settings")}>Beállítások</button>
+          <button type="button" onClick={startNewCustomer}><WorkdayIcon name="customer" />Új ügyfél</button>
+          <button type="button" onClick={() => document.getElementById("ugyfelkereso")?.scrollIntoView()}><WorkdayIcon name="search" />Ügyfélkereső</button>
+          <button type="button" onClick={() => navigateToView("maintenanceMap")}><WorkdayIcon name="map" />Térkép</button>
+          <button type="button" onClick={() => navigateToView("documents")}><WorkdayIcon name="folder" />Dokumentumok</button>
+          <button type="button" onClick={() => navigateToView("archive")}><WorkdayIcon name="done" />Lezárt ({archivedCustomers.length})</button>
+          <button type="button" onClick={() => navigateToView("settings")}><WorkdayIcon name="settings" />Beállítások</button>
         </div> : <div className="grid w-full grid-cols-2 gap-2 min-[420px]:grid-cols-3 [&>button]:min-w-0 [&>button]:px-2 [&>button]:py-3 [&>button]:text-center [&>button]:text-sm [&>button]:leading-tight sm:flex sm:w-auto sm:flex-wrap sm:gap-3 sm:[&>button]:px-5 sm:[&>button]:py-4 sm:[&>button]:text-base">
           <Btn onClick={startNewCustomer}>+ Új ügyfél</Btn>
           <Btn onClick={() => navigateToView("maintenanceMap")}>Térkép</Btn>
@@ -8285,10 +8285,15 @@ function HomeContent() {
         stockOf={stockOf} reservedForProduct={reservedForProduct} onSelect={openTask}/>
 
       <section className="grid items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(360px,430px)] 2xl:grid-cols-[minmax(0,2.25fr)_minmax(380px,460px)]">
-        <div id="teljes-naptar" className="min-w-0 space-y-6">
-        <Calendar workspaceId={activeWorkspace?.id} userId={user.id} mode={mode} date={calDate} customers={calendarCustomers} onMode={setMode} onStep={step} onOpen={c=>openCustomer(c,"work")} onCreate={openQuickAppointment} googleCalendar={googleCalendar.status} googleCalendarError={googleCalendar.error} managedCalendarAppointmentIds={managedCalendarAppointmentIds} manualCalendarEmail={workspaceSettings.companyProfile.manualCalendarEmail}/>
-          <div className="hidden xl:block">{renderDashboardLeadsPanel()}</div>
+        <div id="teljes-naptar" className={classicDashboard ? "min-w-0 space-y-6" : "col-span-full min-w-0"}>
+          <Calendar workspaceId={activeWorkspace?.id} userId={user.id} mode={mode} date={calDate} customers={calendarCustomers}
+            onMode={setMode} onStep={step} onBrowse={classicDashboard ? undefined : setCalDate} loading={dataLoading}
+            onOpen={c=>openCustomer(c,"work")} onCreate={openQuickAppointment} googleCalendar={googleCalendar.status}
+            googleCalendarError={googleCalendar.error} managedCalendarAppointmentIds={managedCalendarAppointmentIds}
+            manualCalendarEmail={workspaceSettings.companyProfile.manualCalendarEmail}/>
+          {classicDashboard && <div className="hidden xl:block">{renderDashboardLeadsPanel()}</div>}
         </div>
+        {!classicDashboard && <div className="hidden min-w-0 xl:block">{renderDashboardLeadsPanel()}</div>}
         <aside id="ugyfelkereso" className="min-w-0 space-y-6 xl:sticky xl:top-6">
           {renderCustomerSearchPanel()}
           {renderDraftNoticePanel()}

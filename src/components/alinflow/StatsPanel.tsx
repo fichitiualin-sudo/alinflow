@@ -2,6 +2,7 @@
 
 import type { ClimateProduct, Customer } from "@/lib/alinflow/types";
 import { offsetIso, todayIso } from "@/lib/alinflow/format";
+import { WorkdayIcon } from "./WorkdayIcon";
 
 type TaskFilter = "today" | "tomorrow" | "closing" | "stock" | "callback" | "quotes";
 
@@ -28,11 +29,12 @@ export function Stats({ products, customers, works = customers, stockReady = tru
   ] as const;
 
   return (
-    <section className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+    <section className={compact ? "wd-stats" : "grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6"}>
       {stats.map(([title, value, caption, color, filter]) => (
-        compact ? <button type="button" key={title} onClick={() => onSelect?.(filter)} className="min-w-0 rounded-2xl border border-white/10 bg-white/5 p-3 text-left hover:border-cyan-300/50">
-          <span className="block text-sm font-bold">{title}</span>
-          <strong className="mr-2 text-xl">{value}</strong><span className="text-xs text-slate-400">{caption}</span>
+        compact ? <button type="button" key={title} onClick={() => onSelect?.(filter)} data-alert={filter === "stock" && value !== "0"}>
+          <strong>{value}</strong>
+          <WorkdayIcon name={({ today:"day", tomorrow:"calendar", closing:"done", quotes:"quotes", stock:"stock", callback:"call" } as const)[filter]} size={23} />
+          <span>{title}</span><small>{filter === "callback" ? "érdeklődő" : caption}</small>
         </button> : <button key={title} onClick={() => onSelect?.(filter)} className="rounded-3xl border border-white/10 bg-white/5 p-4 text-left transition hover:border-cyan-300/50 hover:bg-white/10">
           <div className={`mb-4 h-11 w-11 rounded-2xl ${color}`} />
           <p className="text-slate-300">{title}</p>
