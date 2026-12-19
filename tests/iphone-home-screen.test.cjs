@@ -50,3 +50,26 @@ test("the iPhone install guide stays out of the installed app and other browsers
   assert.equal(help("iPhone", undefined, true), null);
   assert.equal(help("Windows", false, false), null);
 });
+
+test("iPhone download contains only a removable full-screen web clip for the public AlinFlow URL", async () => {
+  const route = harness(
+    { process: { cwd: () => path.dirname(publicDir) } },
+    { "node:fs/promises": fs.promises, "node:path": path },
+  ).load("src/app/AlinFlow.mobileconfig/route.ts");
+  assert.equal(route.dynamic, "force-static");
+  const response = await route.GET();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "application/x-apple-aspen-config");
+  assert.equal(response.headers.get("content-disposition"), 'attachment; filename="AlinFlow.mobileconfig"');
+  const xml = await response.text();
+  assert.deepEqual([...xml.matchAll(/<key>PayloadType<\/key>\s*<string>([^<]+)<\/string>/g)].map(m => m[1]),
+    ["Configuration", "com.apple.webClip.managed"]);
+  assert.equal(xml.match(/<dict>/g)?.length, 2);
+  assert.match(xml, /<key>URL<\/key>\s*<string>https:\/\/www\.alinflow\.hu\/<\/string>/);
+  assert.match(xml, /<key>IsRemovable<\/key>\s*<true\/>/);
+  assert.match(xml, /<key>FullScreen<\/key>\s*<true\/>/);
+  assert.match(xml, /<key>IgnoreManifestScope<\/key>\s*<false\/>/);
+  assert.doesNotMatch(xml, /PayloadRemovalDisallowed|TargetApplicationBundleIdentifier/);
+  const icon = xml.match(/<data>([^<]+)<\/data>/)?.[1];
+  assert.equal(icon, fs.readFileSync(path.join(publicDir, "apple-touch-icon.png"), "base64"));
+});
