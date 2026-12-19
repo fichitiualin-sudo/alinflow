@@ -15,6 +15,9 @@ type Props = {
 export function AppointmentTimePicker({ appointmentType, items, time, recommendedTimes, availableTimes, onChange }: Props) {
   const normalizedTime = normalizeAppointmentTimeInput(time);
   const selectedTime = availableTimes.includes(normalizedTime) ? normalizedTime : "";
+  const nextAvailable = normalizedTime && !selectedTime
+    ? availableTimes.find(value => value > normalizedTime && value >= "08:00" && value <= "17:00")
+    : undefined;
   const label = (value: string) => appointmentTimeLabel(appointmentType, value, items);
   return (
     <div className="space-y-3">
@@ -35,6 +38,11 @@ export function AppointmentTimePicker({ appointmentType, items, time, recommende
         <p role="status" className="text-sm font-bold text-amber-200">Erre a napra nincs szabad ajánlott idősáv. Válassz másik napot.</p>
       ) : !selectedTime ? (
         <p role="status" className="text-sm font-bold text-amber-200">Válassz a munka teljes időtartamára szabad kezdést.</p>
+      ) : null}
+      {nextAvailable ? (
+        <button type="button" className="slot w-full" onClick={() => onChange(nextAvailable)}>
+          Következő szabad időpont · {label(nextAvailable)}
+        </button>
       ) : null}
     </div>
   );

@@ -10,11 +10,13 @@
 - gombok ne érjenek össze;
 - hosszú magyarázó szövegek helyett rövid címke és egyértelmű művelet.
 
-A műveleti értesítések világos, pasztell hátteret, sötét szöveget és állapot szerinti színes keretet kapnak sötét és világos témában is. Minden értesítés öt másodperc után automatikusan eltűnik, és kézzel is bezárható. Új értesítéskor az öt másodperc újraindul, azonos szöveg ismétlésekor is; korábbi időzítő nem tüntethet el újabb üzenetet.
+A műveleti értesítések mindkét témában világos hátteret, sötét szöveget és állapot szerinti keretet kapnak. A hibaüzenetek kézi bezárásig vagy a következő üzenetig maradnak láthatók. A többi értesítés öt másodperc után eltűnik, és kézzel is bezárható. Korábbi időzítő nem tüntethet el újabb üzenetet.
 
 A kitölthető szöveges, számos, dátum- és választómezők finom keretet és enyhén eltérő hátteret kapnak mindkét témában. Az addig átlátszó ügyféladat- és jegyzetmezők belső térköze is jelzi a beviteli területet. Fókuszban türkiz keret és halvány külső gyűrű látszik; a letiltott mezők visszafogottak. A jelölés csak képernyőn jelenik meg, a nyomtatott dokumentumokat nem változtatja meg.
 
 ## Dashboard – mobil sorrend
+
+Az új Munkanap nézet mellett a Klasszikus nézet is választható. A megjelenítési beállítást a böngésző jegyzi meg. A napi kereső az adott napon név és helyszín szerint szűr. A teljes ügyfélkereső külön elérhető. A heti és havi naptár, a térkép, a dokumentumok, az ajánlatok, a teendők, a raktár, az importok és a lezárt ügyfelek mindkét elrendezésből elérhetők. A lezáratlan régi karbantartások külön ellenőrzőlistára kerülnek, automatikus státuszmódosítás nélkül.
 
 1. AlinFlow fejléc és `+ ügyfél` műveletek
 2. Mai munkák és fő gyorsgombok

@@ -137,6 +137,12 @@ export function SettingsPanel({
   }
 
   const hasChanges = JSON.stringify(draft) !== JSON.stringify(settings);
+  useEffect(() => {
+    if (!hasChanges || typeof window === "undefined") return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasChanges]);
   const savedPartner = settings.documentSettings.privacyNotice;
   const draftPartner = draft.documentSettings.privacyNotice;
   const partnerChanged = savedPartner?.partnerUserId !== draftPartner?.partnerUserId || savedPartner?.partnerWorkspaceId !== draftPartner?.partnerWorkspaceId;
@@ -145,7 +151,9 @@ export function SettingsPanel({
 
   return (
     <Shell>
-      <Back onClick={onBack} disabled={saving} />
+      <Back onClick={() => {
+        if (!hasChanges || window.confirm("Vannak mentetlen beállításaid. Biztosan kilépsz mentés nélkül?")) onBack();
+      }} disabled={saving} />
       <div className="mx-auto w-full max-w-5xl">
         <section className="rounded-[2rem] border border-white/10 bg-white/5 p-3 shadow-2xl sm:p-6">
           <h2 className="mb-5 text-2xl font-black">Beállítások</h2>

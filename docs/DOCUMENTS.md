@@ -24,6 +24,10 @@ A dokumentumtár egy ügyfél teljes történetét őrzi. Új dokumentum mindig 
 
 A **Dokumentumok → Árajánlatok** alatt az ügyfél mentett ajánlatai és a küldéskor archivált változatok egy listában jelennek meg. Az ügyfél dokumentumtára az összes ajánlatát mutatja. A munka Dokumentumok részén az adott munkához tartozó és a közvetlenül az ügyfélnek küldött önálló ajánlatok látszanak. Az elküldött dokumentum a küldéskor rögzített címzettel, tételekkel és árakkal nyitható meg és nyomtatható. Régi küldési nyugtából az eredeti árak nem állíthatók helyre.
 
+A **Dokumentumok → Kiküldött árajánlatok** listája az archivált küldéseket számolja. A címzett akkori e-mail-címére is lehet keresni. Az **Utánkövetés** azokat az aktív ügyfeleket mutatja, akiknek még nincs szerelési időpontjuk. A kézbesítés a kiválasztott küldésnél külön ellenőrizhető. Az AlinFlow ilyenkor csak a szolgáltatónál már létező levél állapotát kérdezi le. A Resend kulcsnak olvasási jogosultsággal is rendelkeznie kell. Ha ez nincs meg, az átadás ténye látszik, a kézbesítés bizonytalan marad. A kézbesítés a címzett levelezőrendszerének visszaigazolását jelenti.
+
+Önálló új ajánlat szerkesztésekor az aktuális böngészőlap a tételeket és az árazási módot munkaterület, felhasználó és ügyfél szerint elkülönítve tárolja. Ugyanazon a lapon frissítés után az ügyfélnél az „Új árajánlat” gombbal folytatható. A piszkozat a lap bezárásával elveszhet. Bizonytalan küldés után először a Dokumentumokban kell ellenőrizni az eredményt. Az azonos tartalmú ismételt próbálkozás az előző küldési azonosítót használja. Az elküldés megerősítése csak azzal egyező piszkozatot távolít el.
+
 - az emailben kiküldött tartalommal szinkron előnézet;
 - ajánlat dátuma/időpontja;
 - bundle vagy alternatives árlogika;

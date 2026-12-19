@@ -9,6 +9,7 @@ import {
   facebookSyncSummary,
   runFacebookLeadSync,
   type FacebookConnectionStatus,
+  type FacebookFormCheck,
   type FacebookLeadImport,
   type FacebookSyncCheckpoint,
   type FacebookSyncPage,
@@ -25,6 +26,10 @@ export function FacebookLeadsPanel({ workspaceId, userId, onCustomersChanged, on
 }) {
   const [connection, setConnection] = useState<FacebookConnectionStatus | null>(null);
   const [connectionError, setConnectionError] = useState("");
+  const [formCheck, setFormCheck] = useState<FacebookFormCheck | null>(null);
+  const [formError, setFormError] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [syncError, setSyncError] = useState("");
   const [rows, setRows] = useState<FacebookLeadImport[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -44,6 +49,7 @@ export function FacebookLeadsPanel({ workspaceId, userId, onCustomersChanged, on
   callbacks.current = { onCustomersChanged, onOpenCustomer };
   const ledgerRequest = useRef<AbortController | null>(null);
   const statusRequest = useRef<AbortController | null>(null);
+  const formRequest = useRef<AbortController | null>(null);
   const syncRequest = useRef<AbortController | null>(null);
   const fingerprint = useRef("");
 
@@ -130,6 +136,7 @@ export function FacebookLeadsPanel({ workspaceId, userId, onCustomersChanged, on
       mounted.current = false;
       ledgerRequest.current?.abort();
       statusRequest.current?.abort();
+      formRequest.current?.abort();
       syncRequest.current?.abort();
     };
   }, []);
@@ -155,6 +162,27 @@ export function FacebookLeadsPanel({ workspaceId, userId, onCustomersChanged, on
     };
   }, [loadLedger, loadStatus]);
 
+  async function checkForms() {
+    if (formRequest.current || !connection?.ready) return;
+    const controller = new AbortController();
+    formRequest.current = controller;
+    setChecking(true);
+    setFormError("");
+    try {
+      const result = await post<FacebookFormCheck>("status", { inspectForms: true }, controller.signal);
+      if (!isCurrent() || controller.signal.aborted) return;
+      if (!Array.isArray(result.unknown) || !Number.isSafeInteger(result.active) || !Number.isFinite(Date.parse(result.checkedAt))) {
+        throw new Error("Az űrlaplista nem ellenőrizhető. Frissíts később.");
+      }
+      setFormCheck(result);
+    } catch (error) {
+      if (isCurrent() && !controller.signal.aborted) setFormError(error instanceof Error ? error.message : "Az ellenőrzés nem sikerült.");
+    } finally {
+      if (formRequest.current === controller) formRequest.current = null;
+      if (isCurrent()) setChecking(false);
+    }
+  }
+
   async function syncLeads() {
     if (syncRequest.current) return;
     const controller = new AbortController();
@@ -175,9 +203,11 @@ export function FacebookLeadsPanel({ workspaceId, userId, onCustomersChanged, on
         },
       });
       if (!isCurrent()) return;
+      if (result.complete) setSyncError("");
       setMessage(`${result.complete ? "Beolvasás kész." : "Beolvasás szüneteltetve; folytatható."} ${facebookSyncSummary(result.totals)}`);
     } catch (error) {
       if (!isCurrent()) return;
+      if (!controller.signal.aborted) setSyncError(error instanceof Error ? error.message : "A kézi beolvasás nem sikerült.");
       setMessage(controller.signal.aborted
         ? `Beolvasás megállítva. A már beolvasott jelentkezések megmaradnak.${summary ? ` ${summary}` : ""}`
         : `${error instanceof Error ? error.message : "Nem sikerült a beolvasás."}${summary ? ` ${summary}` : ""}`);
@@ -186,6 +216,7 @@ export function FacebookLeadsPanel({ workspaceId, userId, onCustomersChanged, on
       if (isCurrent()) {
         setSyncing(false);
         void loadLedger();
+        void loadStatus();
         void callbacks.current.onCustomersChanged().catch(() => {
           if (isCurrent()) setMessage("Az ügyféllista frissítése nem sikerült. Frissíts később.");
         });
@@ -232,11 +263,31 @@ export function FacebookLeadsPanel({ workspaceId, userId, onCustomersChanged, on
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-2xl font-black">Facebook-érdeklődők</h2>
-          <p className="mt-1 text-xs font-bold text-slate-400">{connection?.ready ? "Beolvasás elérhető" : connection ? "Kapcsolat előkészítése" : connectionError ? "Állapot nem elérhető" : "Kapcsolat ellenőrzése..."}</p>
+          <p className="mt-1 text-xs font-bold text-slate-400">{connection?.ready ? "Kapcsolat beállítva" : connection ? "Kapcsolat előkészítése" : connectionError ? "Állapot nem elérhető" : "Kapcsolat ellenőrzése..."}</p>
         </div>
         <button type="button" disabled={loading || syncing} className={secondaryButton} onClick={() => { void loadLedger(); void loadStatus(); }}>Frissítés</button>
       </div>
       {connection?.message || connectionError ? <p className="mb-4 text-sm text-slate-400">{connectionError || connection?.message}</p> : null}
+      {connection?.configured && <div className="mb-4 space-y-3 rounded-2xl border border-white/10 p-3 text-sm">
+        <p>{connection.lastImportAt
+          ? `Utolsó rögzített érdeklődés · ${new Date(connection.lastImportAt).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}`
+          : connection.lastImportAt === null ? "Erről az oldalról még nincs rögzített érdeklődés." : "A legutóbbi beérkezés ideje nem olvasható."}</p>
+        {syncError && <p role="alert" className="text-amber-200">A legutóbbi kézi beolvasás hibája · {syncError}</p>}
+        {connection.ready && <button type="button" className={secondaryButton} disabled={checking || syncing} onClick={() => void checkForms()}>
+          {checking ? "Űrlapok ellenőrzése…" : "Aktív Facebook-űrlapok ellenőrzése"}
+        </button>}
+        {formError && <p role="alert" className="text-amber-200">{formError} {formCheck ? "Az utolsó ismert listát látod." : ""}</p>}
+        {formCheck && connection.ready && <div role="status" className="space-y-2 break-words">
+          <p>{formCheck.active} aktív űrlap · {new Date(formCheck.checkedAt).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}</p>
+          {formCheck.unknown.length ? <>
+            <p className="font-bold text-amber-200">{formCheck.unknown.length} aktív űrlapról nem indul automatikus beolvasás. Először jóvá kell hagyni őket a szerverbeállításokban.</p>
+            <ul className="space-y-1 break-all">{formCheck.unknown.map(form => <li key={form.id}>
+              {form.id} · {form.count === null ? "Nem ismert a darabszám" : `${form.count} jelentkezés a Metánál`}
+            </li>)}</ul>
+            <p className="text-xs text-slate-300">A Meta az űrlap összes jelentkezését számolja. Ezek egy része már szerepelhet az AlinFlow-ban.</p>
+          </> : <p>{formCheck.active ? "Minden aktív űrlap szerepel az engedélyezett listán." : "A Meta nem jelzett aktív űrlapot."}</p>}
+        </div>}
+      </div>}
       {connection?.climateNames?.length ? <p className="mb-4 break-words text-xs font-bold text-cyan-200/80">{connection.climateNames.join(" · ")}</p> : null}
       <div className="mb-4 flex flex-wrap gap-2">
         <button type="button" aria-pressed={pendingOnly} className={`${secondaryButton} ${pendingOnly ? "ring-1 ring-cyan-300/50" : ""}`} onClick={() => { setPendingOnly(true); setPage(1); }}>Feldolgozandó</button>

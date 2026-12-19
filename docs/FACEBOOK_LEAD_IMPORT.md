@@ -1,5 +1,11 @@
 # Facebook Lead Ads → AlinFlow
 
+## Működés ellenőrzése
+
+A **Kapcsolat beállítva** jelzés a szerver konfigurációjára vonatkozik. Az utolsó rögzített beérkezést a napló az adott munkaterületre és a beállított Facebook-oldalra szűrve mutatja, a feldolgozottságtól függetlenül. Ez kézi beolvasásból is származhat.
+
+Az **Aktív Facebook-űrlapok ellenőrzése** a beállított oldal űrlapjainak azonosítóját, állapotát és összesített darabszámát olvassa. Az ellenőrzés nem kér le érdeklődői adatokat és nem módosítja az engedélyezett listát. Az új űrlap azonosítóját ellenőrzés és jóváhagyás után a szerveroldali `formIds` listába lehet felvenni. Az űrlap teljes darabszámából önmagában nem következik, hány ügyfél hiányzik. A korábbi jelentkezések kézi beolvasása és az ismétlődések szűrése változatlanul elérhető.
+
 ## Működés és jelenlegi aktiválási állapot
 
 A kapcsolat a Meta `leadgen` eseményéből lekéri a jelentkezés hiteles adatait, ellenőrzi az űrlapot és az oldalt, majd tranzakcióban menti az érdeklődést. A szerelés települése az űrlap válasza, a klíma neve elsődlegesen a pontos hirdetésazonosítóhoz tartozó szerverbeállítás. Új hirdetésazonosítónál a hirdetés nevének külön mezőjeként szereplő, már konfigurált teljes modellnév is felismerhető. Az import nem készít ajánlatot, nem foglal készletet és nem küld üzenetet az ügyfélnek.

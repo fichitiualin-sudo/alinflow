@@ -20,6 +20,13 @@ export type FacebookConnectionStatus = {
   ready: boolean;
   message: string;
   climateNames: string[];
+  lastImportAt?: string | null;
+};
+
+export type FacebookFormCheck = {
+  checkedAt: string;
+  active: number;
+  unknown: { id: string; count: number | null }[];
 };
 
 export type FacebookSyncCheckpoint = { formId?: string; cursor?: string };

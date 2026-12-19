@@ -43,6 +43,17 @@ function fixture(options = {}) {
   return { ...f, customer, state, pendingActionsRef, invoiceReceiptsRef };
 }
 
+test("editing a multi-option work down to one line does not bypass the saved choice or create an invoice", async () => {
+  const f = fixture();
+  f.customer.appointmentType = "installation";
+  f.customer.quotePricingMode = "alternatives";
+  f.customer.quoteItems = [...f.customer.quoteItems, { customName:"Other option", quantity:1, customPrice:200000 }];
+  await f.createInvoice("device","250000","transfer");
+  assert.equal(f.state.requests.length,0);
+  assert.equal(f.state.confirmations.length,0);
+  assert.match(f.state.messages.at(-1).message,/elfogadott/);
+});
+
 for (const kind of ["device", "combined"]) {
   test(`accepted ${kind} invoice retries only checklist persistence without another confirmation or invoice`, async () => {
     let rejectChecklist = true;

@@ -207,7 +207,7 @@ test("A06: failed atomic quote save never deletes rows through a separate reques
 
 test("A07/A12: stock completion uses one transactional RPC and no snapshot rollback", async () => {
   let selected, calls = [];
-  const f = h.functions(["completeInstallation"], { ...base, selected: customer,
+  const f = h.functions(["completeInstallation"], { ...base, selected: customer, inventoryRead: { phase: "ready" },
     quoteItems: [{ customName: "AC", quantity: 2, customPrice: 100 }],
     materials: [], materialOverrides: {}, stockMaterialQuantities: materials.stockMaterialQuantities,
     persistCustomerToDb: async () => ({ appointmentId: customer.activeAppointmentId, quoteId: "q" }),
@@ -229,7 +229,7 @@ for (const [label, needed, reserved, stock, shortage] of [
 ]) {
   test("Release: " + label, () => {
     const checkedScopes = [];
-    const f = h.functions(["stockErrorMessage"], { ...base, selected: customer, quoteItems: [],
+    const f = h.functions(["stockErrorMessage"], { ...base, selected: customer, quoteItems: [], inventoryRead: { phase: "ready" },
       materialInventory: [{ name: "Bracket", stock, unit: "db" }],
       usedMaterialAmountForStock: () => needed,
       materialReserved: (name, workId) => { checkedScopes.push(workId); return reserved; },

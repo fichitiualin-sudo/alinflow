@@ -10,7 +10,7 @@ const originalSurvey = Object.freeze({
   quoteItems: Object.freeze([Object.freeze({ productId: "old-product", productName: "Korábbi klíma", quantity: 2, customPrice: 110000 })]),
 });
 
-function composer(onSend, stored = new Map(), sessionScope = "test-office:user", customer = originalSurvey) {
+function composer(onSend, stored = new Map(), sessionScope = "test-office:user", customer = originalSurvey, browser = false) {
   const slots = [];
   let cursor, successes = 0;
   function slot(initial) {
@@ -28,7 +28,7 @@ function composer(onSend, stored = new Map(), sessionScope = "test-office:user",
   const QuoteBuilderPanel = () => null;
   const QuotePreviewPanel = () => null;
   const sessionStorage = { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key) };
-  const { AdditionalQuotePanel } = harness({ TextEncoder, sessionStorage }, {
+  const { AdditionalQuotePanel } = harness({ TextEncoder, sessionStorage, ...(browser ? { window: { sessionStorage } } : {}) }, {
     react, "react/jsx-runtime": require("react/jsx-runtime"),
     "./QuoteBuilderPanel": { QuoteBuilderPanel }, "./QuotePreviewPanel": { QuotePreviewPanel },
   }).load("src/components/alinflow/AdditionalQuotePanel.tsx");
@@ -170,4 +170,50 @@ test("editing an uncertain offer requires reviewing the new price before explici
   await panel.preview().onSendQuote();
   assert.deepEqual(requests.map(request => request.price), [145000, 173000]);
   assert.notEqual(requests[0].id, requests[1].id);
+});
+
+test("tab recovery restores draft items and mode only for the same user, office and customer, never auto-sending", async () => {
+  const stored = new Map(), sent = [];
+  const open = (scope = "office:user", customer = originalSurvey) =>
+    composer(async (...args) => { sent.push(args); }, stored, scope, customer, true);
+  const initial = open();
+  initial.configure("Minta extra", 145000);
+  initial.builder().onQuotePricingModeChange("alternatives");
+  assert.doesNotMatch(JSON.stringify([...stored]), /teszt@example\.invalid|Minta Ügyfél/);
+  for (const other of [open("other:user"), open("office:other"), open("office:user", { ...originalSurvey, id: "another" })]) {
+    assert.equal(other.builder().quoteItems[0].productId, "");
+    assert.equal(other.builder().quoteItems[0].customPrice, undefined);
+  }
+  const restored = open();
+  assert.equal(restored.builder().quotePricingMode, "alternatives");
+  assert.equal(restored.builder().quoteItems[0].customName, "Minta extra");
+  assert.equal(restored.builder().quoteItems[0].customPrice, 145000);
+  restored.builder().onPreview();
+  assert.equal(sent.length, 0);
+  await restored.preview().onSendQuote();
+  assert.equal(sent.length, 1);
+  assert.equal(stored.size, 0);
+});
+
+test("an uncertain additional draft preserves delivery identity on reload; an older confirmation cannot clear newer edits", async () => {
+  const stored = new Map(), calls = [];
+  const first = composer(async (...args) => {
+    calls.push(JSON.parse(JSON.stringify(args)));
+    throw new Error("Offline");
+  }, stored, "office:user", originalSurvey, true);
+  first.configure("Minta ajánlat", 230000);
+  first.builder().onPreview();
+  await first.preview().onSendQuote();
+  const second = composer(async (...args) => {
+    calls.push(JSON.parse(JSON.stringify(args)));
+    const newer = composer(async () => {}, stored, "office:user", originalSurvey, true);
+    newer.builder().onUpdateQuoteItem(0, "customPrice", 231000);
+  }, stored, "office:user", originalSurvey, true);
+  assert.equal(second.builder().deliveryStep, "retry");
+  second.builder().onPreview();
+  await second.preview().onSendQuote();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0], calls[1]);
+  const final = composer(async () => {}, stored, "office:user", originalSurvey, true);
+  assert.equal(final.builder().quoteItems[0].customPrice, 231000);
 });

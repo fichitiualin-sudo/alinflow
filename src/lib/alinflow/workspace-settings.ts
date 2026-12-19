@@ -57,6 +57,7 @@ export type WorkspaceSettings = {
 };
 
 export type WorkspaceSettingsRow = {
+  updated_at?: string | null;
   workspace_id?: string | null;
   company_profile?: Record<string, unknown> | null;
   quote_settings?: Record<string, unknown> | null;
@@ -327,6 +328,40 @@ export function workspaceSettingsToRow(settings: WorkspaceSettings, workspaceId:
     updated_by: updatedBy || null,
     updated_at: new Date().toISOString(),
   };
+}
+
+/** Only changed fields are overlaid on the latest raw JSON, including unknown
+ * fields added by newer clients. A privacy notice is one inseparable choice. */
+export function settingsEditPatch(base: WorkspaceSettings, draft: WorkspaceSettings,
+  latest: WorkspaceSettingsRow, fallback: WorkspaceSettings, workspaceId: string, userId: string | null) {
+  const before = workspaceSettingsToRow(base, workspaceId);
+  const next = workspaceSettingsToRow(draft, workspaceId, userId);
+  const current = workspaceSettingsToRow(workspaceSettingsFromRow(latest, fallback), workspaceId);
+  const patch: Record<string, unknown> = {};
+  const conflicts: string[] = [];
+  const labels = { company_profile: "Vállalkozás", quote_settings: "Árajánlat", email_settings: "E-mail",
+    billing_settings: "Számlázás", document_settings: "Dokumentumok" };
+  const describe = (value: unknown) => typeof value === "object" ? "Összetett beállítás" : String(value ?? "üres").slice(0, 100);
+  for (const column of Object.keys(labels) as Array<keyof typeof labels>) {
+    const raw = { ...latest[column] };
+    const original: Record<string, unknown> = before[column];
+    const saved: Record<string, unknown> = current[column];
+    for (const [key, value] of Object.entries(next[column])) {
+      if (JSON.stringify(value) === JSON.stringify(original[key]) || JSON.stringify(value) === JSON.stringify(saved[key])) continue;
+      if (JSON.stringify(original[key]) !== JSON.stringify(saved[key])) {
+        if (key === "privacyNotice") throw new Error("A nyilatkozat közben megváltozott. Ellenőrizd a friss változatot a további mentés előtt.");
+        conflicts.push(`${labels[column]} · ${key}\nKözben mentve: ${describe(saved[key])}\nSaját érték: ${describe(value)}`);
+      }
+      raw[key] = value;
+      patch[column] = raw;
+    }
+  }
+  if (Object.keys(patch).length) {
+    patch.updated_by = next.updated_by;
+    const previous = Date.parse(latest.updated_at || "");
+    patch.updated_at = new Date(Math.max(Date.now(), Number.isFinite(previous) ? previous + 1 : 0)).toISOString();
+  }
+  return { patch, conflicts };
 }
 
 export function settingsFooterLines(settings: WorkspaceSettings, source: "quote" | "email" | "workReport" = "email") {

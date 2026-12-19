@@ -14,5 +14,6 @@ export type SmsReminderEntry = {
   encoding: { encoding: "GSM-7" | "UCS-2"; units: number; segments: number };
   acknowledgedAt: string | null;
   changedSinceAcknowledgement: boolean;
+  selectionError?: string;
 };
 export type SmsRemindersResponse = { entries: SmsReminderEntry[]; date: string };

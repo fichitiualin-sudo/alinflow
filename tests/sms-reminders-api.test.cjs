@@ -63,6 +63,31 @@ test("cancelled, finished, past and other appointments are excluded",async()=>{
   const f=fixture();Object.assign(f.data.appointments[0],change);const r=await f.get(`&appointmentId=${a}&customerId=${c}`);assert.equal(r.status,404);
  }
 });
+test("partial maintenance preview and manual receipt are bound to physical devices, not just quantity",async()=>{
+ const f=fixture(), installation="30000000-0000-4000-8000-000000000022", iq="40000000-0000-4000-8000-000000000022";
+ f.data.appointments[0].appointment_type="maintenance";
+ f.data.appointments.push({...f.data.appointments[0],id:installation,appointment_type:"installation",quote_id:iq,scheduled_date:"2025-01-01"});
+ f.data.quotes.push({id:iq,workspace_id:w,customer_id:c,appointment_id:installation,notes:""});
+ f.data.quote_items.push({workspace_id:w,quote_id:iq,product_name:"Minta",description:"manual",quantity:3});
+ const units=(...numbers)=>numbers.map(unitNumber=>({productName:"Minta",unitNumber}));
+ const link={workspace_id:w,customer_id:c,maintenance_appointment_id:a,installation_appointment_id:installation,selected_devices:units(1)};
+ f.data.maintenance_appointment_items.push(link);
+ const one=await entry(f);assert.match(one.text,/klímája karbantartását/);
+ assert.equal((await f.post({workspaceId:w,customerId:c,appointmentId:a,contentKey:one.contentKey})).status,200);
+ link.selected_devices=units(2);
+ const otherUnit=await entry(f);assert.equal(otherUnit.changedSinceAcknowledgement,true);assert.equal(otherUnit.acknowledgedAt,null);
+ link.selected_devices=units(1,2,3);
+ const all=await entry(f);assert.match(all.text,/klímái karbantartását/);assert.notEqual(all.contentKey,one.contentKey);
+ link.selected_devices=units(3,2,1);assert.equal((await entry(f)).contentKey,all.contentKey);
+ link.selected_devices=units(9);
+ f.data.appointments.push({...f.data.appointments[0],id:"30000000-0000-4000-8000-000000000033",appointment_type:"survey"});
+ const day=(await (await f.get()).json()).entries;
+ assert.equal(day.length,2);assert.ok(day[0].selectionError);assert.equal(day[0].phone,null);assert.equal(day[0].text,"");
+ assert.match(day[1].text,/felmérjük/);
+ assert.equal((await f.get("&appointmentId="+a+"&customerId="+c)).status,409);
+ assert.equal((await f.post({workspaceId:w,customerId:c,appointmentId:a,contentKey:one.contentKey})).status,409);
+ assert.equal(f.writes.length,1);
+});
 test("maintenance uses selected installations, not customer's unrelated history or extra items",async()=>{
  const f=fixture();const installation="30000000-0000-4000-8000-000000000002";const installationQuote="40000000-0000-4000-8000-000000000002";
  f.data.appointments[0].appointment_type="maintenance";

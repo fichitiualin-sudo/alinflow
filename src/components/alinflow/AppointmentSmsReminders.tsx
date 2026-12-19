@@ -365,6 +365,9 @@ export function AppointmentSmsRemindersButton({ workspaceId, userId, appointment
             : <div className="space-y-3">{visibleEntries.map((entry) => {
               const key = entryKey(entry);
               const acknowledged = Boolean(entry.acknowledgedAt && !entry.changedSinceAcknowledgement);
+              if (entry.selectionError) return <article key={entry.appointmentId} className="rounded-2xl bg-amber-50 p-4 text-amber-950">
+                <b>{entry.customerName} · {entry.time}</b><p role="alert">{entry.selectionError}</p>
+              </article>;
               const href = platform && entry.phone ? smsComposerHref(entry.phone, entry.text, platform) : null;
               return <article key={key} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
                 <h3 className="break-words font-black text-slate-900">{entry.customerName}</h3>

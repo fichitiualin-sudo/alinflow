@@ -469,7 +469,8 @@ export function WorkPagePanel({
   const [sendThankYouEmailOnClose, setSendThankYouEmailOnClose] = useState(true);
   const thankYouEmailSent = documentRows.some((row) => row.action === "KoszonoEmail" && row.status.startsWith("Elküldve"));
   const canSendThankYouEmailOnClose = Boolean(selected.email?.trim()) && selected.status !== "Lezárva" && !thankYouEmailSent;
-  const { labor: defaultLaborAmount, device: defaultDeviceAmount, combined: defaultCombinedAmount } = billingAmountsForAppointment(quoteItems, currentAppointmentType);
+  const pendingChoice = isInstallation && selected.quotePricingMode === "alternatives" && (selected.quoteItems?.length > 1 || quoteItems.length > 1);
+  const { labor: defaultLaborAmount, device: defaultDeviceAmount, combined: defaultCombinedAmount } = billingAmountsForAppointment(pendingChoice ? [] : quoteItems, currentAppointmentType);
   const [laborInvoiceAmount, setLaborInvoiceAmount] = useState(String(defaultLaborAmount));
   const [deviceInvoiceAmount, setDeviceInvoiceAmount] = useState(String(defaultDeviceAmount));
   const [combinedInvoiceAmount, setCombinedInvoiceAmount] = useState(String(defaultCombinedAmount));
@@ -740,7 +741,7 @@ export function WorkPagePanel({
                     }}
                     className="shrink-0 rounded-2xl bg-cyan-300/15 px-4 py-3 text-sm font-black text-cyan-100 ring-1 ring-cyan-200/20"
                   >
-                    Időpont módosítása
+                    {pendingChoice && !selected.stockDeducted ? "Időpont módosítása · Klíma kiválasztása" : "Időpont módosítása"}
                   </button>
                 </div>
               </div>
@@ -831,8 +832,12 @@ export function WorkPagePanel({
               ))}
               <div className="rounded-3xl bg-cyan-300 p-5 text-slate-950">
                 <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-                  <b className="text-xl">Teljes összeg</b>
-                  <b className="text-2xl">{ft(total(quoteItems))}</b>
+                  {pendingChoice ? <p className="font-bold">{selected.stockDeducted
+                    ? "Korábbi alternatív ajánlat. A felszerelt típust a munkalap alapján ellenőrizd."
+                    : "Ezek választható típusok. Az elfogadott klímát az időpont módosításánál válaszd ki."}</p> : <>
+                    <b className="text-xl">Teljes összeg</b>
+                    <b className="text-2xl">{ft(total(quoteItems))}</b>
+                  </>}
                 </div>
               </div>
             </div> : null}
@@ -956,6 +961,15 @@ export function WorkPagePanel({
                   doneAt={actionDates.workReport}
                 />
               )}
+              {isInstallation && currentWorkChecklist.signature ? (
+                <div className="rounded-2xl border border-slate-400/40 p-3 text-sm font-bold" role="status">
+                  {currentWorkChecklist.purchaseDeclaration
+                    ? "Vásárlási nyilatkozat · aláírva és mentve"
+                    : selected.status === "Lezárva"
+                      ? "Korábbi lezárás · a nyilatkozat külön ellenőrizendő"
+                      : "A munkalap aláírva. A vásárlási nyilatkozat mentése még nincs igazolva."}
+                </div>
+              ) : null}
               {isInstallation ? <ActionButton
                 color="blue"
                 onClick={() => onToggleChecklist("nkvh")}

@@ -25,6 +25,7 @@ export type MaintenanceMapPoint = {
   installationTime?: string;
   installationLabel: string;
   lastMaintenanceDate?: string;
+  overdueMaintenanceDate?: string;
   scheduledMaintenanceDate?: string;
   scheduledMaintenanceTime?: string;
   nextMaintenanceDue?: string;

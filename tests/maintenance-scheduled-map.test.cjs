@@ -54,6 +54,16 @@ test("saved whole-installation booking is purple without recording completed mai
   assert.equal(JSON.stringify(baseline), beforePoint);
 });
 
+test("next future booking wins over old open visits and still shows the outstanding check", () => {
+  const past = booked({ date: "2026-11-14", maintenanceDeviceSelections: { [installationId]: selection(1) } });
+  const future = booked({ activeAppointmentId: id(12), date: "2027-01-15", maintenanceDeviceSelections: { [installationId]: selection(2) } });
+  for (const visit of [future, { ...future, maintenanceDeviceSelections: {} }]) {
+    const result = pipeline([installation, past, visit])[0];
+    assert.equal(result.scheduledMaintenanceDate, "2027-01-15");
+    assert.equal(result.overdueMaintenanceDate, "2026-11-14");
+    assert.equal(result.maintenanceCount, 0);
+  }
+});
 test("past unfinished appointments remain scheduled; time alone never completes the maintenance", () => {
   const point = pipeline([installation, booked({ date: "2026-11-10" })])[0];
   assert.equal(point.status, "scheduled");

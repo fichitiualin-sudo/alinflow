@@ -42,6 +42,19 @@ test("available 11:00 has an active recommendation button with the correct durat
   assert.doesNotMatch(f.html, /role="status"/);
 });
 
+test("a blocked start suggests the first full gap even between hourly recommendations", () => {
+  const f = render({ works: [booked({time: "08:30"})], time: "09:00", type: "maintenance" });
+  assert.ok(f.buttons.some(b => b.text === "Következő szabad időpont · 11:30–12:30"));
+});
+
+test("historical equipment and shared mirrors do not occupy our calendar, real closed work does", () => {
+  for (const patch of [{maintenanceOrigin:"external"}, {historicalInstallation:true}]) {
+    const f = render({ works:[booked({status:"Lezárva",...patch})] });
+    assert.ok(f.props.availableTimes.includes("08:00"));
+  }
+  assert.ok(!render({ works:[booked({status:"Lezárva"})] }).props.availableTimes.includes("08:00"));
+});
+
 test("increasing one climate to two invalidates saved 09:00 when the six-hour visit would cross a noon survey", () => {
   const works = [booked({ time: "12:00", appointmentType: "survey" })];
   const short = render({ works, time: "09:00", items: [device(1)] });

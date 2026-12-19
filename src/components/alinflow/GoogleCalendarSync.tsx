@@ -11,6 +11,7 @@ export type GoogleCalendarStatus = {
   calendarName?: string;
   pending: number;
   lastError?: string;
+  lastSuccessAt?: string | null;
   canManage: boolean;
   syncFrom?: string;
   managedAppointmentIds: string[];

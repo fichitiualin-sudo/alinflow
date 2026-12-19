@@ -56,6 +56,8 @@ export type QuoteItem = {
   productName?: string;
   quantity: number | "";
   customPrice?: number | "";
+  /** Legacy item without a confirmed price. Never silently promote a catalogue estimate. */
+  estimatedPrice?: boolean;
   customInstallPrice?: number | "";
   customName?: string;
   isManual?: boolean;
@@ -162,6 +164,8 @@ export type Customer = {
   maintenanceOptOut?: boolean;
   maintenanceOptOutAt?: string;
   maintenanceOrigin?: MaintenanceOrigin;
+  /** Derived locally for historical equipment imports. Never written to the appointment. */
+  historicalInstallation?: boolean;
   maintenanceSourceName?: string;
   mapLatitude?: number;
   mapLongitude?: number;
@@ -180,6 +184,8 @@ export type WorkReportSnapshot = {
 };
 
 export type WorkReport = {
+  /** Editor only. Never persisted, exported or included in a PDF payload. */
+  pendingDeclaration?: { workspaceId: string; seller: SellerCompany; items: QuoteItem[] };
   id?: string;
   customerId?: string;
   appointmentId?: string;

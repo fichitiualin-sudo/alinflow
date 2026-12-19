@@ -127,6 +127,7 @@ import {
 } from "@/lib/alinflow/schedule";
 import { Calendar } from "@/components/alinflow/CalendarPanel";
 import { WarehousePanel } from "@/components/alinflow/WarehousePanel";
+import { acceptedInstallationItem, unresolvedInstallationChoice } from "@/lib/alinflow/products";
 import { AllWorkReportsDocument, AppointmentConfirmationDocument, PurchaseDeclarationDocument, QuoteDocument, WorkReportDocument } from "@/components/alinflow/DocumentPreviewDocuments";
 import { CustomerSearchPanel, LeadImportPanel } from "@/components/alinflow/CustomerPanels";
 import { FacebookLeadsPanel } from "@/components/alinflow/FacebookLeadsPanel";
@@ -135,7 +136,9 @@ import { WorkReportPanel } from "@/components/alinflow/WorkReportPanel";
 import { LeadPanel } from "@/components/alinflow/LeadPanel";
 import { QuoteBuilderPanel } from "@/components/alinflow/QuoteBuilderPanel";
 import { AdditionalQuotePanel } from "@/components/alinflow/AdditionalQuotePanel";
-import { QuoteDocuments } from "@/components/alinflow/QuoteDocuments";
+import { QuoteDocuments, QuoteDocumentPage, type QuoteBatch } from "@/components/alinflow/QuoteDocuments";
+import { QuoteHistory, type QuoteHistoryFilter } from "@/components/alinflow/QuoteHistory";
+import { QuoteDeliveryStatus } from "@/components/alinflow/QuoteDeliveryStatus";
 import { QuoteDocumentVersionPreview } from "@/components/alinflow/QuoteDocumentVersionPreview";
 import type { QuoteDocumentReceipt, QuoteDocumentVersion } from "@/lib/alinflow/quote-documents";
 import { quoteEditorActions } from "@/lib/alinflow/quote-editor";
@@ -143,6 +146,7 @@ import { WorkPagePanel } from "@/components/alinflow/WorkPagePanel";
 import { LoginScreen } from "@/components/alinflow/LoginScreen";
 import { Back, Btn, Card, Field, Gradient, InfoRow, Layout, Main, Shell, Side, StepButton, ThemeToggle } from "@/components/alinflow/LayoutPrimitives";
 import { Stats } from "@/components/alinflow/StatsPanel";
+import { WorkdayPanel } from "@/components/alinflow/WorkdayPanel";
 import { TaskPanel, type TaskFilter } from "@/components/alinflow/TaskPanel";
 import { ArchivePanel } from "@/components/alinflow/ArchivePanel";
 import { QuotePreviewPanel } from "@/components/alinflow/QuotePreviewPanel";
@@ -171,6 +175,7 @@ import {
   hasValidWorkReportSignature,
   sameReportAppointment,
   sameWorkReportSignature,
+  signedDeclarationForReport,
   sortWorkReportsByDateDesc,
   workReportFromRow,
   workReportKeyFromReport,
@@ -181,6 +186,7 @@ import {
 } from "@/lib/alinflow/work-report";
 import { parsePrivacyNoticeSnapshot, privacyNoticeMatchesWorkReportSignature, type PrivacyNoticeSnapshot } from "@/lib/alinflow/privacy-notice";
 import { useSharedMaintenance } from "@/components/alinflow/useSharedMaintenance";
+import { OwnHandoffReview } from "@/components/alinflow/OwnHandoffReview";
 import { SharedMaintenanceDialog } from "@/components/alinflow/SharedMaintenanceDialog";
 import { applySharedMaintenanceResults, mergeSharedMaintenancePoints, sharedMaintenanceMapPoint, type SharedMaintenanceInstallation } from "@/lib/alinflow/shared-maintenance";
 import { acceptMaintenanceOrder, setSharedMaintenanceOptOut, setMaintenanceContactPreference, setMaintenanceDevicePreference } from "@/lib/alinflow/shared-maintenance-client";
@@ -216,11 +222,14 @@ import {
   type SignedDocumentIndexItem,
 } from "@/lib/alinflow/signed-document-export";
 import { downloadSpreadsheetWorkbook, type SpreadsheetSheet } from "@/lib/alinflow/spreadsheet-export";
+import { appendHistorySheets, exportHistorySheets, type ExportHistoryOptions } from "@/lib/alinflow/document-history-export";
+import { DocumentExportOptions } from "@/components/alinflow/DocumentExportOptions";
 import type { WorkspaceSettings } from "@/lib/alinflow/workspace-settings";
 import {
   defaultWorkspaceSettings,
   workspaceSettingsFromRow,
   workspaceSettingsToRow,
+  settingsEditPatch,
 } from "@/lib/alinflow/workspace-settings";
 
 const DASHBOARD_WAREHOUSE_LIMIT = 10;
@@ -270,6 +279,7 @@ function isNewerChecklist(row: StoredWorkChecklist, previous?: StoredWorkCheckli
 }
 
 type QuickAppointmentDraft = {
+  confirmedCustomer?: { id: string; workspaceId: string; fingerprint: string; createdAt?: string };
   date: string;
   time: string;
   appointmentType?: AppointmentType;
@@ -490,6 +500,14 @@ function HomeContent() {
   const [returnTarget,setReturnTarget] = useState<{ view: View; taskFilter?: TaskFilter } | null>(null);
   const [draftNotice,setDraftNotice] = useState<CustomerDraft | null>(null);
   const [mode,setMode] = useState<CalendarMode>("week");
+  const [classicDashboard, setClassicDashboard] = useState(false);
+  useEffect(() => {
+    try { setClassicDashboard(localStorage.getItem("alinflow-layout") === "classic"); } catch { /* Optional display preference. */ }
+  }, []);
+  function changeDashboard(classic: boolean) {
+    setClassicDashboard(classic);
+    try { localStorage.setItem("alinflow-layout", classic ? "classic" : "workday"); } catch { /* Private browsing. */ }
+  }
   const [calDate,setCalDate] = useState(() => new Date());
   const [customers,setCustomers] = useState<Customer[]>([]);
   const [workHistoryByCustomer,setWorkHistoryByCustomer] = useState<Record<string, Customer[]>>({});
@@ -507,6 +525,8 @@ function HomeContent() {
   const [scheduleDate,setScheduleDate] = useState(() => todayIso());
   const [scheduleTime,setScheduleTime] = useState("08:00");
   const [scheduleAppointmentType,setScheduleAppointmentType] = useState<AppointmentType>("installation");
+  const [installationChoice, setInstallationChoice] = useState<{ work: Customer; items: QuoteItem[]; index: number } | null>(null);
+  useEffect(() => { if (view !== "schedule") setInstallationChoice(null); }, [view]);
   const [quickAppointment,setQuickAppointment] = useState<QuickAppointmentDraft | null>(null);
   const [quickAppointmentEmailPrompt,setQuickAppointmentEmailPrompt] = useState<CalendarEmailDelivery | null>(null);
   const quickAppointmentDeliveryRef = useRef<CalendarEmailDelivery | null>(null);
@@ -521,6 +541,11 @@ function HomeContent() {
   }, [selected.id, selected.activeAppointmentId]);
   const [inventory,setInventory] = useState<InventoryItem[]>(DEFAULT_INVENTORY);
   const [materialInventory,setMaterialInventory] = useState(MATERIAL_STOCK);
+  const [inventoryRead, setInventoryRead] = useState<{
+    phase: "loading" | "stale" | "ready"; lastSuccessAt?: string; lastProducts?: ClimateProduct[];
+  }>({ phase: "loading" });
+  const inventoryRequest = useRef(0);
+  const productRequest = useRef(0);
   const { message, setMessage } = useActionFeedback();
   const pendingActionsRef = useRef(new Set<string>());
   const [pendingActions,setPendingActions] = useState<string[]>([]);
@@ -550,6 +575,7 @@ function HomeContent() {
   const [workspaceSettingsBusy,setWorkspaceSettingsBusy] = useState(false);
   const [workspaceSettingsMessage,setWorkspaceSettingsMessage] = useState("");
   const [documentExportBusy,setDocumentExportBusy] = useState(false);
+  const documentExportScope = useRef(0);
   const [signedDocumentArchiveBusy,setSignedDocumentArchiveBusy] = useState(false);
   const [initialDataReady,setInitialDataReady] = useState(false);
   const googleCalendar = useGoogleCalendarSync({
@@ -590,6 +616,8 @@ function HomeContent() {
     workspaceId: string; userId: string; customer: Customer; document: QuoteDocumentVersion;
   } | null>(null);
   const [documentRefresh, setDocumentRefresh] = useState(0);
+  const [historyFilter, setHistoryFilter] = useState<QuoteHistoryFilter | null>(null);
+  const showingQuoteHistory = Boolean(historyFilter && historyFilter.workspaceId === activeWorkspace?.id && historyFilter.userId === user?.id);
   const [documentBackView,setDocumentBackView] = useState<"documents" | "work">("work");
   const [documentPreviewReportId,setDocumentPreviewReportId] = useState<string | undefined>(undefined);
   const [documentPreviewDeclarationId,setDocumentPreviewDeclarationId] = useState<string | undefined>(undefined);
@@ -670,6 +698,15 @@ function HomeContent() {
 
   function setWorkspaceContext(workspace: Workspace | null, schemaAvailable: boolean) {
     if (activeWorkspaceIdRef.current !== (workspace?.id || null)) {
+      documentExportScope.current++;
+      setDocumentExportBusy(false);
+      inventoryRequest.current++;
+      productRequest.current++;
+      setInventoryRead({ phase: "loading" });
+      setInventory([]);
+      setMaterialInventory([]);
+      setProducts([]);
+      setActiveProducts([]);
       setAdditionalRecipient(null);
       setQuoteVersionPreview(null);
       setMessage("");
@@ -783,10 +820,34 @@ function HomeContent() {
         settingsToSave = { ...nextSettings, documentSettings: { ...nextSettings.documentSettings,
           privacyNotice: { ...notice, partner: partner.party } } };
       }
-      const payload = workspaceSettingsToRow(settingsToSave, workspace.id, user?.id || null);
-      const { data, error } = await supabase.from("workspace_settings")
-        .upsert(payload, { onConflict: "workspace_id" }).select("*").single();
-      if (error) throw error;
+      const current = await supabase.from("workspace_settings").select("*").eq("workspace_id", workspace.id).maybeSingle();
+      if (current.error) throw current.error;
+      if (currentWorkspaceId() !== workspace.id) return;
+      const fallback = defaultWorkspaceSettings(workspace);
+      const conflict = "Időközben változtak a beállítások. A módosításaid itt maradtak. Ellenőrizd őket és próbáld újra.";
+      let data = current.data;
+      if (!data) {
+        if (JSON.stringify(workspaceSettings) !== JSON.stringify(fallback)) throw new Error(conflict);
+        const inserted = await supabase.from("workspace_settings")
+          .insert(workspaceSettingsToRow(settingsToSave, workspace.id, user?.id || null)).select("*").single();
+        if (inserted.error?.code === "23505") throw new Error(conflict);
+        if (inserted.error) throw inserted.error;
+        data = inserted.data;
+      } else {
+        if (!data.updated_at) throw new Error("Nem ellenőrizhető a beállítások verziója. A mentés leállt.");
+        const { patch, conflicts } = settingsEditPatch(workspaceSettings, settingsToSave, data, fallback, workspace.id, user?.id || null);
+        if (conflicts.length && !window.confirm(conflicts.join("\n\n") + "\n\nFelülírod ezeket a saját értékeiddel? A Mégse gombbal megtarthatod a piszkozatot.")) {
+          setMessage("A mentés elmaradt. A beírt módosítások megmaradtak.", "warning");
+          return;
+        }
+        if (Object.keys(patch).length) {
+          const updated = await supabase.from("workspace_settings").update(patch).eq("workspace_id", workspace.id)
+            .eq("updated_at", data.updated_at).select("*").maybeSingle();
+          if (updated.error) throw updated.error;
+          data = updated.data;
+        }
+      }
+      if (!data) throw new Error(conflict);
       if (currentWorkspaceId() !== workspace.id) return;
       setWorkspaceSettings(workspaceSettingsFromRow(data as any, defaultWorkspaceSettings(workspace)));
       setWorkspaceSettingsSchemaAvailable(true);
@@ -977,8 +1038,11 @@ function HomeContent() {
   const googleMapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "";
   const activeCustomers = sortedCustomers.filter((customer) => !isArchivedCustomer(customer));
   const archivedCustomers = sortedCustomers.filter(isArchivedCustomer);
-  const calendarCustomers = sortCustomersBySchedule(allWorkCustomers.filter((customer) => Boolean(customer.date) && customer.status !== "Lemondva"
+  const calendarCustomers = sortCustomersBySchedule(allWorkCustomers.filter((customer) => Boolean(customer.date) && !customer.appointmentCancelledAt && customer.status !== "Lemondva"
     && !(customer.source === "Karbantartási átvétel" && customer.maintenanceOrigin === "external" && isInstallationAppointment(customer.appointmentType))));
+  // Keep old undated administrative work reachable even when it cannot appear in the calendar.
+  const taskWorks = calendarCustomers.concat(allWorkCustomers.filter(work => !work.date && !work.appointmentCancelledAt
+    && work.status === "Szerelés kész – admin folyamatban"));
   const workResourceEditLocked = selected.status === "Szerelés kész – admin folyamatban" || selected.status === "Lezárva";
   const canEditWorkResources = !workResourceEditLocked || allowWorkResourceEdit;
   const hasCustomerFilter = customerSearch.trim().length > 0 || customerStatusFilter !== "all";
@@ -1007,9 +1071,9 @@ function HomeContent() {
   }, [user?.id, initialDataReady, view, selected.id, selected.activeAppointmentId]);
 
   useEffect(() => {
-    if (!user || !initialDataReady || view !== "documents") return;
+    if (!user || !initialDataReady || view !== "documents" || showingQuoteHistory) return;
     void loadCustomerDetailData(visibleDocumentCustomersForLoad.map((customer) => customer.id));
-  }, [user?.id, initialDataReady, view, documentPage, customerSearch, customerStatusFilter, visibleDocumentCustomersForLoadKey]);
+  }, [user?.id, initialDataReady, view, showingQuoteHistory, documentPage, customerSearch, customerStatusFilter, visibleDocumentCustomersForLoadKey]);
 
   function normalizeSearch(value?: string) {
     return String(value || "")
@@ -1343,8 +1407,11 @@ function HomeContent() {
       setQuickAppointmentEmailPrompt(null);
       quickAppointmentDeliveryRef.current = null;
       setSharedMaintenanceSelection(null);
-      setInventory(DEFAULT_INVENTORY);
-      setMaterialInventory(MATERIAL_STOCK);
+      inventoryRequest.current++;
+      productRequest.current++;
+      setInventoryRead({ phase: "loading" });
+      setInventory([]);
+      setMaterialInventory([]);
       setProducts(sortProducts(PRODUCTS as any));
       setEditCustomer(false);
       setAllowWorkResourceEdit(false);
@@ -1399,8 +1466,9 @@ function HomeContent() {
   const closeRequirementItems = [
     {
       label: "Munkalap és egyszerű aláírás",
-      done: Boolean(currentWorkChecklist.worksheet && currentWorkChecklist.signature && currentWorkChecklist.purchaseDeclaration),
+      done: Boolean(currentWorkChecklist.worksheet && currentWorkChecklist.signature),
     },
+    { label: "Aláírt és mentett vásárlási nyilatkozat", done: !isInstallationAppointment(selected.appointmentType) || Boolean(currentWorkChecklist.purchaseDeclaration) },
     { label: "NKVH", done: Boolean(currentWorkChecklist.nkvh) },
     { label: "Számlázás", done: Boolean(currentWorkChecklist.alinInvoice && currentWorkChecklist.amovaInvoice) },
   ];
@@ -1476,6 +1544,23 @@ function HomeContent() {
   function openTask(filter: TaskFilter) {
     setTaskFilter(filter);
     navigateToView("tasks");
+  }
+
+  function onOpenQuoteHistory() {
+    if (!activeWorkspace || !user) return;
+    setHistoryFilter({ workspaceId: activeWorkspace.id, userId: user.id, search: "", page: 1 });
+    navigateToView("documents");
+  }
+
+  async function checkQuoteDelivery(customerId: string, deliveryId: string) {
+    if (!activeWorkspace || !user) throw new Error("Nincs aktív munkaterület.");
+    const response = await authenticatedFetch("/api/quote-delivery-status", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ customer: { id: customerId }, deliveryId }),
+    }, activeWorkspace.id, { userId: user.id, generation: authLoadGenerationRef.current });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.ok || typeof result.event !== "string") throw new Error("A kézbesítés nem ellenőrizhető.");
+    return result.event as string;
   }
 
   function currentReturnTarget() {
@@ -1836,30 +1921,26 @@ function HomeContent() {
 
   async function loadProductsFromDb() {
     const loadingWorkspaceId = currentWorkspaceId();
+    const request = ++productRequest.current;
+    const isCurrent = () => currentWorkspaceId() === loadingWorkspaceId && productRequest.current === request;
+    inventoryRequest.current++;
+    setInventoryRead(previous => ({ ...previous, phase: "loading" }));
     const fallback = sortProducts(PRODUCTS as any);
     try {
       const { data, error } = await readWorkspaceRows("climate_products", (query) => query.eq("active", true).order("name"));
-      if (currentWorkspaceId() !== loadingWorkspaceId) return [];
-
+      if (!isCurrent()) return undefined;
       if (error) throw error;
 
       const loaded = data && data.length ? sortProducts(data.map(climateProductFromRow)) : (currentWorkspaceId() ? [] : fallback);
       setActiveProducts(loaded);
       setProducts(loaded);
-      setInventory((prev) => ensureInventoryForProducts(prev, loaded));
       return loaded;
     } catch (error: any) {
-      if (currentWorkspaceId() !== loadingWorkspaceId) return [];
+      if (!isCurrent()) return undefined;
       console.warn("climate_products betöltési hiba", error?.message || error);
-      if (currentWorkspaceId() && !isMissingWorkspaceSchemaError(error)) {
-        setActiveProducts([]);
-        setProducts([]);
-        setInventory([]);
-        return [];
-      }
+      if (loadingWorkspaceId || !isMissingWorkspaceSchemaError(error)) return null;
       setActiveProducts(fallback);
       setProducts(fallback);
-      setInventory((prev) => ensureInventoryForProducts(prev, fallback));
       return fallback;
     }
   }
@@ -1919,29 +2000,41 @@ function HomeContent() {
     return merged;
   }
 
-  async function loadInventoryFromDb(productList: ClimateProduct[]) {
+  async function loadInventoryFromDb(productList: ClimateProduct[] | null | undefined) {
+    if (productList === undefined) return; // A newer catalog request owns the refresh.
     const loadingWorkspaceId = currentWorkspaceId();
+    const request = ++inventoryRequest.current;
+    const isCurrent = () => currentWorkspaceId() === loadingWorkspaceId && inventoryRequest.current === request;
+    setInventoryRead(previous => ({ ...previous, phase: "loading" }));
     try {
-      const { data, error } = await readWorkspaceRows("inventory_stock", undefined, "product_id");
-      if (currentWorkspaceId() !== loadingWorkspaceId) return;
-      if (error) throw error;
-      setInventory(climateInventoryFromRows(data, productList, !currentWorkspaceId()));
+      if (!productList) throw new Error("A klímatípusok nem frissültek.");
+      const [climate, material] = await Promise.all([
+        readWorkspaceRows("inventory_stock", undefined, "product_id"),
+        readWorkspaceRows("material_inventory", undefined, "name"),
+      ]);
+      if (!isCurrent()) return;
+      if (climate.error || material.error) throw climate.error || material.error;
+      for (const result of [climate, material]) {
+        if (!Array.isArray(result.data) || result.data.some(row => row?.stock == null || row.stock === "" || !Number.isFinite(Number(row.stock)))) {
+          throw new Error("A készletadatok hiányosak.");
+        }
+      }
+      // Replace both lists together. A partial response must not mix two inventory snapshots.
+      const stock = climateInventoryFromRows(climate.data, productList, !loadingWorkspaceId);
+      const materials = materialInventoryFromRows(material.data, !loadingWorkspaceId);
+      setInventory(stock);
+      setMaterialInventory(materials);
+      setInventoryRead({ phase: "ready", lastSuccessAt: new Date().toISOString(), lastProducts: productList });
     } catch (error: any) {
-      if (currentWorkspaceId() !== loadingWorkspaceId) return;
-      console.warn("inventory_stock betöltési hiba", error?.message || error);
-      setInventory((prev) => currentWorkspaceId() ? ensureInventoryForProducts([], productList) : ensureInventoryForProducts(prev, productList));
+      if (!isCurrent()) return;
+      console.warn("Készletbetöltési hiba", error?.message || error);
+      setInventoryRead(previous => ({ ...previous, phase: "stale" }));
     }
+  }
 
-    try {
-      const { data, error } = await readWorkspaceRows("material_inventory", undefined, "name");
-      if (currentWorkspaceId() !== loadingWorkspaceId) return;
-      if (error) throw error;
-      setMaterialInventory(materialInventoryFromRows(data, !currentWorkspaceId()));
-    } catch (error: any) {
-      if (currentWorkspaceId() !== loadingWorkspaceId) return;
-      console.warn("material_inventory betöltési hiba", error?.message || error);
-      if (currentWorkspaceId()) setMaterialInventory([]);
-    }
+  async function retryInventory() {
+    const catalog = await loadProductsFromDb();
+    await loadInventoryFromDb(catalog);
   }
 
   async function adjustClimateStock(productId: string, delta: number) {
@@ -1949,6 +2042,7 @@ function HomeContent() {
       p_workspace_id: currentWorkspaceId(), p_product_id: productId, p_delta: delta,
     });
     if (error) throw error;
+    if (data == null || data === "" || !Number.isFinite(Number(data))) throw new Error("A készletmódosítás eredménye nem ellenőrizhető.");
     return Number(data);
   }
 
@@ -2531,9 +2625,17 @@ function HomeContent() {
     return exportDate(checklist.completedAt?.[key]);
   }
 
-  async function exportAllDocumentData() {
+  async function exportAllDocumentData(history?: ExportHistoryOptions) {
     if (!user || documentExportBusy) return;
-
+    const workspaceId = currentWorkspaceId();
+    const userId = user.id;
+    const generation = authLoadGenerationRef.current;
+    const scope = ++documentExportScope.current;
+    const isCurrent = () => documentExportScope.current === scope && authUserIdRef.current === userId
+      && currentWorkspaceId() === workspaceId && authLoadGenerationRef.current === generation;
+    const assertCurrent = () => {
+      if (!isCurrent()) throw new Error("A munkaterület vagy a bejelentkezés megváltozott. A letöltés leállt.");
+    };
     setDocumentExportBusy(true);
     setMessage("Teljes Excel export készítése...");
 
@@ -2561,6 +2663,10 @@ function HomeContent() {
         fetchAllExportRows("work_checklists", null),
         fetchOptionalExportRows("maintenance_appointment_items"),
       ]);
+      assertCurrent();
+      const historySheets = history
+        ? await exportHistorySheets(workspaceId || "", customerRows, history, assertCurrent) : [];
+      assertCurrent();
 
       const customersById = new Map(customerRows.filter((row) => row.id).map((row) => [String(row.id), row]));
       const compatibleAppointments = compatibleAppointmentRows(appointmentRows, jobRows, { jobsReadSucceeded: true });
@@ -2675,7 +2781,8 @@ function HomeContent() {
               time: appointment.scheduled_time,
               address: appointment.address || exportCustomerAddress(customer),
               quoteItems: exportQuoteItemsSummary(items),
-              quoteTotal: Number(quote?.total_amount || total(items) || 0),
+              quoteTotal: quotePricingModeFromNotes(quote?.notes) === "alternatives"
+                ? "Alternatív ajánlat" : Number(quote?.total_amount ?? total(items) ?? 0),
               notes: appointment.notes,
               cancelledAt: exportDate(appointment.cancelled_at),
               createdAt: exportDate(appointment.created_at),
@@ -2707,7 +2814,8 @@ function HomeContent() {
               appointment: exportAppointmentLabel(appointment),
               status: normalizeStatus(quote.status || ""),
               items: exportQuoteItemsSummary(items),
-              total: Number(quote.total_amount || total(items) || 0),
+              total: quotePricingModeFromNotes(quote.notes) === "alternatives"
+                ? "Alternatív ajánlat" : Number(quote.total_amount ?? total(items) ?? 0),
               sentAt: exportDate(quote.sent_at),
               createdAt: exportDate(quote.created_at),
               updatedAt: exportDate(quote.updated_at),
@@ -2728,6 +2836,7 @@ function HomeContent() {
             { key: "installTotal", label: "Munkadíj rész" },
             { key: "totalPrice", label: "Összesen" },
             { key: "quoteId", label: "Ajánlat ID" },
+            { key: "priceSource", label: "Ár forrása" },
           ],
           rows: quoteItemRows.map((row) => {
             const quote = quotesById.get(String(row.quote_id || ""));
@@ -2738,10 +2847,11 @@ function HomeContent() {
               appointment: exportAppointmentLabel(appointment),
               productName: itemName(item),
               quantity: itemQuantity(item),
-              unitPrice: Number(row.unit_price || itemUnitPrice(item) || 0),
+              unitPrice: Number(row.unit_price ?? itemUnitPrice(item) ?? 0),
+              priceSource: item.estimatedPrice ? "Becslés" : "Mentett ár",
               deviceTotal: itemDeviceTotal(item),
               installTotal: itemInstallTotal(item),
-              totalPrice: Number(row.total_price || itemTotal(item) || 0),
+              totalPrice: Number(row.total_price ?? itemTotal(item) ?? 0),
               quoteId: row.quote_id,
             };
           }),
@@ -2929,13 +3039,15 @@ function HomeContent() {
         },
       ];
 
-      const filename = `alinflow_teljes_export_${todayIso()}.xls`;
+      appendHistorySheets(sheets, historySheets);
+      assertCurrent();
+      const filename = `alinflow_teljes_export_${historySheets.length ? "elozmenyekkel_" : ""}${todayIso()}.xls`;
       downloadSpreadsheetWorkbook(filename, sheets);
-      setMessage("Teljes Excel export elkészült ✅");
+      setMessage(`Excel-export elkészült · ${sheets.length} munkalap ✅`);
     } catch (error: any) {
-      setMessage(`Excel export hiba: ${error?.message || error}`);
+      if (isCurrent()) setMessage(`Excel export hiba: ${error?.message || error}`, "error");
     } finally {
-      setDocumentExportBusy(false);
+      if (documentExportScope.current === scope) setDocumentExportBusy(false);
     }
   }
 
@@ -3318,6 +3430,9 @@ function HomeContent() {
         maintenanceOptOut: Boolean(appointment?.maintenance_opt_out),
         maintenanceOptOutAt: appointment?.maintenance_opt_out_at || undefined,
         ...maintenanceOriginFromRow(appointment),
+        historicalInstallation: appointment?.appointment_type === "installation" && appointment.status === "Lezárva"
+          && (appointment.maintenance_origin === "external" || String(appointment.legacy_source_key || "").startsWith("legacy-")
+            || (!appointment.stock_deducted_at && !String(appointment.legacy_source_key || "").startsWith("jobs:"))),
         mapLatitude: numericDbValue(appointment?.latitude),
         mapLongitude: numericDbValue(appointment?.longitude),
         mapGeocodedAt: appointment?.geocoded_at || undefined,
@@ -3440,11 +3555,14 @@ function HomeContent() {
   type PersistCustomerOptions = {
     persistQuote?: boolean;
     persistCustomerAddress?: boolean;
+    atomicBooking?: boolean;
+    alternativeSource?: { items: QuoteItem[]; saveOriginal: boolean };
   };
 
-  async function saveAppointmentWithJobMirror(customer: Customer, quoteId?: string, savedAddress?: string | null): Promise<PersistCustomerResult> {
+  async function saveAppointmentWithJobMirror(customer: Customer, quoteId?: string, savedAddress?: string | null,
+    booking?: { items?: QuoteItem[]; alternativeSource?: PersistCustomerOptions["alternativeSource"] }): Promise<PersistCustomerResult> {
     const workspaceId = currentWorkspaceId();
-    const { data, error } = await supabase.rpc("save_appointment_with_resources", {
+    const { data, error } = await supabase.rpc(booking ? "save_scheduled_work" : "save_appointment_with_resources", {
       p_appointment_id: customer.activeAppointmentId || null,
       p_customer_id: customer.id,
       p_quote_id: quoteId || null,
@@ -3458,15 +3576,30 @@ function HomeContent() {
       p_created_by: user?.id || null,
       p_workspace_id: workspaceId,
       p_material_usage: customer.materialUsage || null,
+      ...(booking ? {
+        p_items: booking.items?.map(item => quoteItemToRow(item, "")) ?? null,
+        p_quote_notes: quotePricingModeToNotes(customer.quotePricingMode),
+        p_accept_alternative: Boolean(booking.alternativeSource),
+        p_original_items: booking.alternativeSource && (booking.alternativeSource.saveOriginal || !quoteId)
+          ? booking.alternativeSource.items.map(item => quoteItemToRow(item, "")) : null,
+      } : {}),
     });
 
+    if (booking && (error?.code === "PGRST202" || error?.code === "42883")) {
+      throw new Error("A biztonságos időpontmentés még nincs telepítve. Az ajánlat és az időpont nem változott, a kitöltött űrlap megmaradt.");
+    }
     if (error) throw error;
 
     const row = Array.isArray(data) ? data[0] : data;
+    if (booking && (!row?.appointment_id || customer.activeAppointmentId && row.appointment_id !== customer.activeAppointmentId
+      || booking.items && !row.quote_id || booking.alternativeSource && row.quote_id === quoteId)) {
+      throw new Error("Az időpont mentéséről nem érkezett teljes visszaigazolás. Újrapróbálás előtt ellenőrizd a naptárt.");
+    }
     notifyGoogleCalendarAppointmentsChanged(workspaceId, customer.activeAppointmentId ? undefined : row?.appointment_id);
     return {
       appointmentId: row?.appointment_id || undefined,
       jobId: row?.job_id || undefined,
+      ...(booking ? { quoteId: row.quote_id || undefined } : {}),
     };
   }
 
@@ -3554,6 +3687,26 @@ function HomeContent() {
     // A restored lead/quote draft must not downgrade an already scheduled work.
     // Resolve against the stored appointment before any customer or quote write.
     customer = { ...customer, status: scheduledInstallationStatus(customer, existingAppointment) };
+    if (existingAppointment?.quote_id && customer.activeQuoteId && existingAppointment.quote_id !== customer.activeQuoteId
+      && options.persistQuote !== false) {
+      throw new Error("Az időponthoz tartozó ajánlat közben megváltozott. A mentés előtt frissítsd az adatokat.");
+    }
+    if (options.alternativeSource && existingAppointment &&
+        (existingAppointment.quote_id !== customer.activeQuoteId || existingAppointment.status === "Lezárva"
+          || existingAppointment.status === "Szerelés kész – admin folyamatban")) {
+      throw new Error("A telepítés közben megváltozott. A választás előtt frissítsd az adatokat.");
+    }
+    if (existingAppointment?.quote_id && existingAppointment.appointment_type === "installation"
+        && !options.alternativeSource && options.persistQuote !== false) {
+      const { data: source, error } = await workspaceQuery(supabase.from("quotes").select("notes,quote_items(id)")
+        .eq("id", existingAppointment.quote_id).eq("customer_id", customer.id)).maybeSingle();
+      assertCurrentScope();
+      if (error) throw error;
+      if (source && quotePricingModeFromNotes(source.notes) === "alternatives"
+        && (!Array.isArray(source.quote_items) || source.quote_items.length > 1)) {
+        throw new Error("Az eredeti ajánlat több változatot tartalmaz. Az időpontnál válaszd ki az elfogadott klímát.");
+      }
+    }
 
     // Work views may derive the city or show another installation's full address.
     // Only explicit customer edits and first creation own these canonical fields.
@@ -3573,26 +3726,34 @@ function HomeContent() {
         address: customer.address || null,
       } : {}),
       source: customer.source || "Kézi rögzítés",
-      status: customer.status || "Visszahívandó",
+      status: options.atomicBooking ? "Visszahívandó" : customer.status || "Visszahívandó",
       need: customer.need || null,
       notes: customer.notes || null,
-      stock_deducted: Boolean(customer.stockDeducted),
+      stock_deducted: !options.atomicBooking && Boolean(customer.stockDeducted),
       created_at: customer.createdAt || undefined,
       updated_at: customer.updatedAt || new Date().toISOString(),
       created_by: user.id,
     };
 
-    let customerResult = await supabase.from("customers").upsert(withWorkspace(customerPayload));
-    assertCurrentScope();
-    if (customerResult.error && isMissingPostalCodeColumnError(customerResult.error)) {
-      customerResult = await supabase.from("customers").upsert(withWorkspace(withoutPostalCode(customerPayload)));
+    // Booking owns the appointment, not the existing contact profile. A new customer
+    // is inserted once as a lead and can be reused after a rejected time slot.
+    if (!options.atomicBooking || !existingCustomer) {
+      const saveContact = (withoutCode: boolean) => {
+        const row = withWorkspace(withoutCode ? withoutPostalCode(customerPayload) : customerPayload);
+        return options.atomicBooking ? supabase.from("customers").insert(row) : supabase.from("customers").upsert(row);
+      };
+      let customerResult = await saveContact(false);
       assertCurrentScope();
+      if (customerResult.error && isMissingPostalCodeColumnError(customerResult.error)) {
+        customerResult = await saveContact(true);
+        assertCurrentScope();
+      }
+      if (customerResult.error) throw customerResult.error;
     }
 
-    if (customerResult.error) throw customerResult.error;
-
     const cleanedQuoteItems = cleanQuoteItems(customer.quoteItems || []);
-    let quoteId = customer.activeQuoteId;
+    let quoteId = options.persistQuote === false && existingAppointment
+      ? existingAppointment.quote_id || undefined : customer.activeQuoteId;
     if (quoteId && customer.activeAppointmentId) {
       const { data: quoteScope, error } = await workspaceQuery(supabase
         .from("quotes")
@@ -3617,6 +3778,19 @@ function HomeContent() {
       quoteId = appointmentQuote?.quote_id || undefined;
     }
     const shouldPersistQuote = options.persistQuote ?? Boolean(quoteId || cleanedQuoteItems.length);
+    if (options.atomicBooking && customer.date) {
+      try {
+        const result = await saveAppointmentWithJobMirror(customer, quoteId, appointmentAddress, {
+          items: shouldPersistQuote ? cleanedQuoteItems : undefined, alternativeSource: options.alternativeSource,
+        });
+        assertCurrentScope();
+        return { ...result, status: customer.status };
+      } catch (error: any) {
+        assertCurrentScope();
+        const contactState = existingCustomer ? "A meglévő ügyfél adatain nem változtattam." : "Az új ügyfél mentve.";
+        throw Object.assign(new Error(`${contactState} ${error.message}`), { confirmedCustomerId: customer.id });
+      }
+    }
     if (shouldPersistQuote) {
       const { data, error } = await supabase.rpc("save_quote_with_items", {
         p_workspace_id: currentWorkspaceId(),
@@ -3944,8 +4118,12 @@ function HomeContent() {
       return;
     }
 
+    const fingerprint = JSON.stringify([quickAppointment.name, quickAppointment.phone, quickAppointment.email,
+      quickAppointment.postalCode, quickAppointment.city, quickAppointment.address]);
+    const confirmedCustomer = quickAppointment.confirmedCustomer?.workspaceId === currentWorkspaceId()
+      && quickAppointment.confirmedCustomer?.fingerprint === fingerprint ? quickAppointment.confirmedCustomer : undefined;
     const baseCustomer: Customer = existingCustomer || {
-      id: crypto.randomUUID(),
+      id: confirmedCustomer?.id || crypto.randomUUID(),
       name: quickAppointment.name.trim(),
       city: quickAppointment.city.trim(),
       postalCode: quickAppointment.postalCode.trim(),
@@ -3956,7 +4134,7 @@ function HomeContent() {
       status: "Időpont foglalva",
       need: "",
       notes: quickAppointment.notes.trim(),
-      createdAt: now,
+      createdAt: confirmedCustomer?.createdAt || now,
       updatedAt: now,
       quoteItems: EMPTY_QUOTE_ITEMS,
       quotePricingMode: "bundle",
@@ -4007,7 +4185,7 @@ function HomeContent() {
     setQuickAppointmentSaving(true);
     let appointmentSaved = false;
     try {
-      const persisted = await persistCustomerToDb(customerToSave);
+      const persisted = await persistCustomerToDb(customerToSave, { atomicBooking: true });
       const savedCustomer: Customer = {
         ...customerToSave,
         status: persisted?.status || customerToSave.status,
@@ -4043,6 +4221,12 @@ function HomeContent() {
       if (delivery) await sendQuickAppointmentEmail(delivery);
       else setMessage(saveWarning || "Időpont mentve emailküldés nélkül ✅", saveWarning ? "warning" : "success");
     } catch (error: any) {
+      if (workspaceId !== currentWorkspaceId()) return;
+      if (!existingCustomer && workspaceId && error.confirmedCustomerId === customerToSave.id) {
+        setQuickAppointment(previous => previous === quickAppointment ? { ...previous,
+          confirmedCustomer: { id: customerToSave.id, workspaceId, fingerprint, createdAt: customerToSave.createdAt },
+        } : previous);
+      }
       setMessage(`${appointmentSaved ? "Az időpont mentve, de az emailküldés nem indult el" : "Mentési hiba"}: ${error.message}`);
     } finally {
       quickAppointmentSavingRef.current = false;
@@ -4214,6 +4398,10 @@ function HomeContent() {
     const isCurrent = () => currentWorkspaceId() === workspaceId && authUserIdRef.current === userId
       && authLoadGenerationRef.current === generation && selectedWorkKeyRef.current === workScopeKey(selected);
     const base = selected.id ? effectiveChecklistFor(selected) : workChecklist;
+    if (key === "purchaseDeclaration" && !base.purchaseDeclaration) {
+      setMessage("A nyilatkozat csak a hozzá tartozó aláírt példány mentése után lesz kész.", "warning");
+      return;
+    }
     if ((key === "worksheet" || key === "purchaseDeclaration") && !base.signature) {
       setMessage("A munkalap és a vásárlási nyilatkozat csak ügyfélaláírás után jelölhető elkészültként.");
       return;
@@ -4229,6 +4417,10 @@ function HomeContent() {
 
   async function setChecklistItem(key: WorkChecklistItemKey, value: boolean) {
     const base = selected.id ? effectiveChecklistFor(selected) : workChecklist;
+    if (key === "purchaseDeclaration" && value && !base.purchaseDeclaration) {
+      setMessage("A nyilatkozat csak a hozzá tartozó aláírt példány mentése után lesz kész.", "warning");
+      return;
+    }
     if ((key === "worksheet" || key === "purchaseDeclaration") && value && !base.signature) {
       setMessage("A munkalap és a vásárlási nyilatkozat csak ügyfélaláírás után jelölhető elkészültként.");
       return;
@@ -4306,6 +4498,13 @@ function HomeContent() {
     const isSelectedWork = () => isCurrent() && selectedWorkKeyRef.current === workScopeKey(selected);
     const receiptKey = `${workspaceId}:${selected.id}:${selected.activeAppointmentId}:${kind}`;
     let receipt = invoiceReceiptsRef.current.get(receiptKey);
+    if (!receipt && (selected.appointmentType || "installation") === "installation" && selected.quotePricingMode === "alternatives"
+      && (selected.quoteItems?.length > 1 || quoteItems.length > 1)) {
+      setMessage(selected.stockDeducted
+        ? "A régi ajánlat több lehetőséget tartalmaz. Egyeztesd a ténylegesen felszerelt típust a munkalappal. A kézi számla továbbra is megjelölhető."
+        : "A számlázás előtt válaszd ki az elfogadott klímát az időpont szerkesztésénél.", "warning");
+      return;
+    }
     const confirmed = receipt || window.confirm(`${label} számla létrehozása ${ft(Math.round(amount))} összeggel, fizetési mód: ${billingPaymentMethodLabel(paymentMethod)}${shouldSendEmail ? ", emailküldéssel" : ""}?`);
     if (!confirmed) return;
     if (!beginAction("invoice")) return;
@@ -4534,7 +4733,7 @@ function HomeContent() {
     setCalDate(n);
   }
   function addExtraQuoteItem() { setQuoteItems(prev=>[...prev, { productId: "", customName: "", customPrice: 0, customInstallPrice: 0, quantity: 1, isManual: true, itemType: "extra" }]); }
-  async function saveSchedule() {
+  async function saveSchedule(choiceIndex?: number) {
     if (pendingActionsRef.current.has("schedule-save")) return;
     const typeChanged = normalizeAppointmentType(selected.appointmentType) !== normalizedScheduleAppointmentType;
     const wasExistingSchedule = Boolean(selected.date) && !typeChanged;
@@ -4558,7 +4757,15 @@ function HomeContent() {
     const selectedMaintenanceQuoteItems = normalizedScheduleAppointmentType === "maintenance" && maintenanceInstallationIds?.length
       ? maintenanceQuoteItemsForInstallationIds(selected, maintenanceInstallationIds)
       : EMPTY_QUOTE_ITEMS;
-    const scheduledQuoteItems = selectedMaintenanceQuoteItems.length ? selectedMaintenanceQuoteItems : cleanQuoteItems(quoteItems);
+    const sourceItems = cleanQuoteItems(quoteItems);
+    const needsChoice = normalizedScheduleAppointmentType === "installation" && selected.quotePricingMode === "alternatives"
+      && !selected.stockDeducted && sourceItems.length > 1;
+    const choice = needsChoice ? acceptedInstallationItem(quoteItems, choiceIndex) : undefined;
+    if (needsChoice && !choice) {
+      setMessage("Válaszd ki az elfogadott klímát, és ellenőrizd a darabszámot és az árat.", "warning");
+      return;
+    }
+    const scheduledQuoteItems = selectedMaintenanceQuoteItems.length ? selectedMaintenanceQuoteItems : choice ? [choice] : sourceItems;
     if (normalizedScheduleAppointmentType === "installation" && !climateQuoteItems(scheduledQuoteItems).length) {
       setMessage("Szerelési időponthoz válassz legalább egy klímát.", "warning");
       return;
@@ -4602,6 +4809,7 @@ function HomeContent() {
       materialUsage: typeChanged ? undefined : selected.materialUsage,
       status: !typeChanged && selected.stockDeducted ? selected.status : "Időpont foglalva",
       quoteItems: scheduledQuoteItems,
+      ...(choice ? { quotePricingMode: "bundle" as const, quoteReceiptScope: undefined, quoteSentAt: undefined } : {}),
       productId: scheduledQuoteItems[0]?.productId || undefined,
       maintenanceInstallationIds,
       maintenanceDeviceSelections: normalizedScheduleAppointmentType === "maintenance" ? selected.maintenanceDeviceSelections : undefined,
@@ -4618,7 +4826,10 @@ function HomeContent() {
     setMessage("Időpont mentése folyamatban...", "pending");
     let appointmentSaved = false;
     try {
-      const persisted = await persistCustomerToDb(updated);
+      const persisted = await persistCustomerToDb(updated, { atomicBooking: true, alternativeSource: choice ? {
+        items: sourceItems,
+        saveOriginal: typeChanged || !selected.activeQuoteId || JSON.stringify(cleanQuoteItems(selected.quoteItems)) !== JSON.stringify(sourceItems),
+      } : undefined });
       const savedUpdated: Customer = {
         ...updated,
         status: persisted?.status || updated.status,
@@ -4632,6 +4843,7 @@ function HomeContent() {
       appointmentSaved = true;
       if (normalizeAppointmentType(savedUpdated.appointmentType) !== "maintenance") promoteCustomerWork(savedUpdated);
       setSelected(savedUpdated);
+      if (choice) setQuoteItems(savedUpdated.quoteItems);
       if (carryQuoteReceipt) {
         // Retain the lead receipt and its original send time in the new work scope.
         await logDocument(savedUpdated, "quote_email", "Ajánlat email", "Elküldve", sourceQuoteSentAt);
@@ -4664,6 +4876,13 @@ function HomeContent() {
   }
 
   async function saveWorkChanges() {
+    if ((selected.appointmentType || "installation") === "installation" && selected.quotePricingMode === "alternatives"
+      && selected.quoteItems?.length > 1 && JSON.stringify(quoteItems) !== JSON.stringify(selected.quoteItems)) {
+      setMessage(selected.stockDeducted
+        ? "A korábbi alternatív ajánlatot megőriztük. A már levont készletet és a munkalapot külön ellenőrizd."
+        : "Az eredeti ajánlat megmaradt. Az elfogadott klímát az Időpont módosítása gombbal válaszd ki.", "error");
+      return;
+    }
     if (workResourceEditLocked && !allowWorkResourceEdit) {
       setMessage("A szerelés készre jelölése után a klímák és anyagok csak a Módosítás engedélyezése gombbal szerkeszthetők.");
       return;
@@ -4730,6 +4949,10 @@ function HomeContent() {
 
   function stockErrorMessage() {
     if (selected.stockDeducted) return "";
+    if (inventoryRead.phase !== "ready") return "Nincs friss készletadat. A lezárás előtt frissítsd a Raktárat.";
+    if (selected.quotePricingMode === "alternatives" && (selected.quoteItems.length > 1 || quoteItems.length > 1)) {
+      return "A lezárás előtt válaszd ki az elfogadott klímát az időpont szerkesztésénél.";
+    }
 
     const neededByProduct = cleanQuoteItems(quoteItems).reduce((map, item) => {
       if (item.itemType === "extra" || !isKnownProductId(item.productId)) return map;
@@ -4761,6 +4984,10 @@ function HomeContent() {
   }
 
   async function completeInstallation(status: Customer["status"]): Promise<Customer> {
+    if (!selected.stockDeducted && inventoryRead.phase !== "ready") throw new Error("Nincs friss készletadat.");
+    if (!selected.stockDeducted && selected.quotePricingMode === "alternatives" && (selected.quoteItems.length > 1 || quoteItems.length > 1)) {
+      throw new Error("Készletlevonás előtt válaszd ki az elfogadott klímát.");
+    }
     const materialUsage = { materials, overrides: materialOverrides };
     const quantities = stockMaterialQuantities(quoteItems, materialUsage);
     const draft = { ...selected, quoteItems: cleanQuoteItems(quoteItems), materialUsage };
@@ -5172,6 +5399,7 @@ function HomeContent() {
 
   function reservedForProduct(productId: string, excludeWorkId?: string) {
     return allWorkCustomers
+      .filter(customer => !unresolvedInstallationChoice(customer))
       .filter((customer) => !shouldExcludeReservedWork(customer, excludeWorkId) && Boolean(customer.date) && isInstallationAppointment(customer.appointmentType) && customer.status !== "Lezárva" && customer.status !== "Lemondva" && !customer.stockDeducted)
       .reduce((sum, customer) => {
         const items = customer.quoteItems ?? [];
@@ -5196,6 +5424,7 @@ function HomeContent() {
   }
 
   async function addStock(productId: string, amount: number) {
+    if (inventoryRead.phase !== "ready") return;
     if (!Number.isFinite(amount) || amount === 0) return;
     const expectedWorkspaceId = currentWorkspaceId();
     const actionKey = `stock:${expectedWorkspaceId}:${productId}`;
@@ -5207,7 +5436,10 @@ function HomeContent() {
       setInventory((prev) => [...prev.filter((item) => item.productId !== productId), { productId, stock: nextStock }]);
       setMessage("Klíma készlet mentve ✅");
     } catch (error: any) {
-      if (currentWorkspaceId() === expectedWorkspaceId) setMessage(`Klíma készlet mentési hiba: ${error.message}. Futtasd az INVENTORY_STOCK_SQL.sql fájlt a Supabase-ben.`);
+      if (currentWorkspaceId() === expectedWorkspaceId) {
+        setInventoryRead(previous => ({ ...previous, phase: "stale" }));
+        setMessage(`Klímakészlet mentési hiba: ${error.message}. Újabb módosítás előtt ellenőrizd a friss készletet.`, "error");
+      }
     } finally {
       endAction(actionKey);
     }
@@ -5232,7 +5464,7 @@ function HomeContent() {
   function materialReserved(materialName: string, excludeWorkId?: string) {
     const activeJobs = allWorkCustomers.filter((customer: any) => !shouldExcludeReservedWork(customer, excludeWorkId) && Boolean(customer.date) && isInstallationAppointment(customer.appointmentType) && customer.status !== "Lezárva" && customer.status !== "Lemondva" && !customer.stockDeducted);
 
-    return Math.round(activeJobs.reduce((sum: number, customer: any) => {
+    return Math.round(activeJobs.filter(customer => !unresolvedInstallationChoice(customer)).reduce((sum: number, customer: any) => {
       const items = customer.quoteItems ?? [];
 
       // Ha az aktuálisan megnyitott munkán módosítod az anyagmennyiséget,
@@ -5246,6 +5478,7 @@ function HomeContent() {
   }
 
   async function addMaterialStock(materialName: string, amount: number) {
+    if (inventoryRead.phase !== "ready") return;
     if (!Number.isFinite(amount) || amount === 0) return;
     const current = materialInventory.find((item: any) => item.name === materialName);
     if (!current) return;
@@ -5259,16 +5492,21 @@ function HomeContent() {
       });
       if (error) throw error;
       if (currentWorkspaceId() !== expectedWorkspaceId) return;
+      if (data == null || data === "" || !Number.isFinite(Number(data))) throw new Error("A készletmódosítás eredménye nem ellenőrizhető.");
       setMaterialInventory((prev: any[]) => prev.map((item: any) => item.name === materialName ? { ...item, stock: Number(data) } : item));
       setMessage("Anyagkészlet mentve ✅");
     } catch (error: any) {
-      if (currentWorkspaceId() === expectedWorkspaceId) setMessage(`Anyagkészlet mentési hiba: ${error.message}. Futtasd az INVENTORY_STOCK_SQL.sql fájlt a Supabase-ben.`);
+      if (currentWorkspaceId() === expectedWorkspaceId) {
+        setInventoryRead(previous => ({ ...previous, phase: "stale" }));
+        setMessage(`Anyagkészlet mentési hiba: ${error.message}. Újabb módosítás előtt ellenőrizd a friss készletet.`, "error");
+      }
     } finally {
       endAction(actionKey);
     }
   }
 
   async function addMaterialInventoryItem(item: { name: string; stock: number; unit: string; lowAt: number }) {
+    if (inventoryRead.phase !== "ready") return false;
     const expectedWorkspaceId = currentWorkspaceId();
     const name = item.name.trim();
     if (!name) {
@@ -5294,7 +5532,10 @@ function HomeContent() {
       setMessage("Anyag hozzáadva ✓");
       return true;
     } catch (error: any) {
-      if (currentWorkspaceId() === expectedWorkspaceId) setMessage(`Anyag mentési hiba: ${error.message}. Futtasd az INVENTORY_STOCK_SQL.sql fájlt a Supabase-ben.`);
+      if (currentWorkspaceId() === expectedWorkspaceId) {
+        setInventoryRead(previous => ({ ...previous, phase: "stale" }));
+        setMessage(`Anyag mentési hiba: ${error.message}. Újabb módosítás előtt ellenőrizd a friss készletet.`, "error");
+      }
       return false;
     }
   }
@@ -5359,12 +5600,15 @@ function HomeContent() {
     return (
       <TaskPanel
         taskFilter={taskFilter}
+        works={taskWorks}
+        stockReady={inventoryRead.phase === "ready"}
         customers={customers}
         products={products}
         stockOf={stockOf}
         reservedForProduct={reservedForProduct}
         customerStatusLabel={customerStatusLabel}
         customerHasSentQuote={customerHasSentQuoteAwaitingAppointment}
+        onOpenQuoteHistory={activeWorkspace ? onOpenQuoteHistory : undefined}
         onBack={() => goBack()}
         onOpenTask={openTask}
         onOpenCustomer={openCustomer}
@@ -5390,6 +5634,10 @@ function HomeContent() {
         <Back onClick={() => goBack()} />
         {mapMode === "maintenance" && sharedMaintenance.error ? <p role="alert" className="mb-3 text-sm text-amber-200">{sharedMaintenance.error}</p> : null}
         {mapMode === "maintenance" && sharedMaintenance.schedulesError ? <p role="alert" className="mb-3 text-sm text-amber-200">{sharedMaintenance.schedulesError}</p> : null}
+          {mapMode === "maintenance" && activeWorkspace?.id && user?.id ? (
+            <OwnHandoffReview key={`${activeWorkspace.id}:${user.id}`} workspaceId={activeWorkspace.id}
+              works={allWorkCustomers} onOpen={work => openCustomer(work, "work")} />
+          ) : null}
         {mapMode === "callbacks" ? (
           <CallbackMapPanel customers={customers} googleMapsApiKey={googleMapsApiKey} onOpenCustomer={(customer) => openCustomer(customer, "lead", true)} onDeleteCustomer={(customer) => deleteCustomer(customer, { stayOnMap: true })}
             onCallCustomer={customer => { void recordCustomerPhoneCall(customer, "maintenanceMap"); }} />
@@ -5469,9 +5717,11 @@ function HomeContent() {
     return (
       <WarehousePanel
         key={`${activeWorkspace?.id || "no-workspace"}:${user?.id || "no-user"}`}
+        inventoryRead={inventoryRead}
+        onRetryInventory={retryInventory}
         workspaceId={activeWorkspace?.id}
         onBack={() => goBack()}
-        products={products}
+        products={inventoryRead.phase === "ready" ? products : inventoryRead.lastProducts ?? []}
         workCustomers={allWorkCustomers}
         materialInventory={materialInventory}
         showClimateProductManager={showClimateProductManager}
@@ -5869,9 +6119,11 @@ function HomeContent() {
     if (pendingActionsRef.current.has("work-report")) return false;
     const declarations = purchaseDeclarationsFor(customer);
     const declaration = declarationId ? declarations.find((item) => item.id === declarationId) : undefined;
-    const reportId = declaration?.workReportId || customer.activeWorkReportId || savedReportFor(customer)?.id;
+    const savedReport = savedReportFor(customer);
+    const reportId = declaration?.workReportId || customer.activeWorkReportId || savedReport?.id;
     const declarationIds = (documents === "work_report" ? [] : declaration ? [declaration.id]
-      : declarations.filter((item) => item.workReportId === reportId).map((item) => item.id))
+      : declarations.filter((item) => item.workReportId === reportId
+        && (!savedReport || signedDeclarationForReport(savedReport, [item]))).map((item) => item.id))
       .filter((id): id is string => Boolean(id));
     const workspaceId = currentWorkspaceId();
     const receiptKey = `${workspaceId}:${customer.id}:${customer.activeAppointmentId}:${reportId}`;
@@ -6071,17 +6323,20 @@ function HomeContent() {
     const workDoc = docs.find((doc) => doc.type === "work_report");
     const purchaseDoc = docs.find((doc) => doc.type === "purchase_declaration");
 
-    const workAndDeclarationReady = hasValidWorkReportSignature(report);
+    const reportReady = hasValidWorkReportSignature(report);
+    const declaration = reportReady && reportType === "installation"
+      ? signedDeclarationForReport(report, purchaseDeclarationsByCustomer[customer.id] || []) : undefined;
     const documentsSent = Boolean(
       saved.docsSent || report?.emailSentAt || statusMeansSent(workDoc?.status) || statusMeansSent(purchaseDoc?.status)
     );
 
-    const workDoneAt = workAndDeclarationReady ? report?.signedAt : undefined;
+    const workDoneAt = reportReady ? report?.signedAt : undefined;
     const docsSentAt = report?.emailSentAt || workDoc?.sentAt || workDoc?.updatedAt || workDoc?.createdAt || purchaseDoc?.sentAt || purchaseDoc?.updatedAt || purchaseDoc?.createdAt;
     const completedAt: WorkChecklistCompletedAt = { ...(saved.completedAt || {}) };
 
     (["worksheet", "signature", "purchaseDeclaration"] as WorkChecklistItemKey[]).forEach((key) => {
-      if (workAndDeclarationReady && (key !== "purchaseDeclaration" || reportType === "installation")) completedAt[key] = completedAt[key] || workDoneAt;
+      if (key === "purchaseDeclaration" && declaration) completedAt[key] = declaration.signedAt;
+      else if (key !== "purchaseDeclaration" && reportReady) completedAt[key] = completedAt[key] || workDoneAt;
       else delete completedAt[key];
     });
     if (documentsSent) completedAt.docsSent = completedAt.docsSent || docsSentAt;
@@ -6094,9 +6349,9 @@ function HomeContent() {
     return {
       ...EMPTY_WORK_CHECKLIST,
       ...saved,
-      worksheet: workAndDeclarationReady,
-      signature: workAndDeclarationReady,
-      purchaseDeclaration: reportType === "installation" && workAndDeclarationReady,
+      worksheet: reportReady,
+      signature: reportReady,
+      purchaseDeclaration: Boolean(declaration),
       docsSent: documentsSent,
       completedAt,
     };
@@ -6281,6 +6536,7 @@ function HomeContent() {
 
   function purchaseDeclarationStatus(customer: Customer, type: AppointmentType = "installation") {
     const report = savedReportFor(customer, type);
+    if (hasValidWorkReportSignature(report) && !signedDeclarationForReport(report, purchaseDeclarationsFor(customer))) return "Aláírt nyilatkozat nincs igazolva";
     const signatureState = workReportSignatureState(report);
     if (signatureState === "sent_signed") return "Elkészült, elküldve";
     if (signatureState === "signed") return "Elkészült";
@@ -6291,6 +6547,7 @@ function HomeContent() {
 
   function workAndDeclarationStatus(customer: Customer, type: AppointmentType = "installation") {
     const report = savedReportFor(customer, type);
+    if (hasValidWorkReportSignature(report) && !signedDeclarationForReport(report, purchaseDeclarationsFor(customer))) return "Munkalap aláírva · a nyilatkozatot ellenőrizni kell";
     const signatureState = workReportSignatureState(report);
     if (signatureState === "sent_signed") return "Elkészült, elküldve";
     if (signatureState === "signed") return "Elkészült";
@@ -6343,7 +6600,11 @@ function HomeContent() {
     const quoteBaseStatus = quoteDoc?.status || (customerHasSentQuote(customer) ? "Elküldve" : "Nincs elküldve");
     const quoteDisplayStatus = quoteBaseStatus.includes("Elküld") && quoteSentAt ? `${quoteBaseStatus} · ${formatQuoteSentAt(quoteSentAt)}` : quoteBaseStatus;
 
-    const installationDone = customer.status === "Szerelés kész – admin folyamatban" || customer.status === "Lezárva" || Boolean(customer.stockDeducted) || Boolean(savedReportFor(customer, "installation")?.id);
+    const installationReport = savedReportFor(customer, "installation");
+    const installationDone = customer.status === "Szerelés kész – admin folyamatban" || customer.status === "Lezárva" || Boolean(customer.stockDeducted) || Boolean(installationReport?.id);
+    const declarations = purchaseDeclarationsFor(customer);
+    const currentDeclaration = signedDeclarationForReport(installationReport, declarations);
+    const showReportSeparately = hasValidWorkReportSignature(installationReport) && !currentDeclaration;
 
     const rows: PageDocumentRow[] = [
       { title: "Ajánlat email", status: quoteDisplayStatus, action: "Ajánlat", appointmentType: "installation" as AppointmentType },
@@ -6353,15 +6614,17 @@ function HomeContent() {
         action: "Időpont",
         appointmentType: "installation" as AppointmentType,
       },
-      { title: "Munkalap és vásárlási nyilatkozat", status: workAndDeclarationStatus(customer, "installation"), action: "MunkalapNyilatkozat", appointmentType: "installation" as AppointmentType },
+      { title: showReportSeparately ? "Szerelési munkalap" : "Munkalap és vásárlási nyilatkozat",
+        status: workAndDeclarationStatus(customer, "installation"), action: showReportSeparately ? "Munkalap" : "MunkalapNyilatkozat",
+        appointmentType: "installation" as AppointmentType },
     ];
 
-    const declarations = purchaseDeclarationsFor(customer);
-    if (declarations.length > 1) {
+    if (declarations.length > 1 || !currentDeclaration) {
       declarations.forEach((declaration) => {
         rows.push({
           title: `Vásárlási nyilatkozat – ${declaration.sellerName}`,
-          status: declaration.signedAt ? "Aláírva" : "Aláírásra vár",
+            status: hasValidWorkReportSignature({signatureDataUrl: declaration.signatureDataUrl || "", signedAt: declaration.signedAt})
+              ? `Aláírva · ${declaration.signedAt?.slice(0, 10)}` : "Aláírásra vár",
           action: "Nyilatkozat",
           appointmentType: "installation" as AppointmentType,
           reportId: declaration.workReportId,
@@ -6472,7 +6735,8 @@ function HomeContent() {
         if (sequence !== workReportLoadSequence.current || currentWorkspaceId() !== workspaceId) return;
         if (declarationsResult.error) throw declarationsResult.error;
         const declarations = (declarationsResult.data || []).map(declarationFromRow);
-        const declaration = declarations.find((item) => item.id === declarationId) || declarations[0];
+        const declaration = declarations.find((item) => item.id === declarationId)
+          || signedDeclarationForReport(report, declarations) || declarations[0];
         const editor = purchaseDeclarationEditorItems(customer.quoteItems || [], declaration);
         setWorkReportDeclaration(declaration);
         setWorkReportDeclarationItems(editor.items);
@@ -6542,14 +6806,14 @@ function HomeContent() {
 
   function updateWorkReportField(field: keyof WorkReport, value: string) {
     setWorkReport((prev) => prev[field] === value ? prev : ({
-      ...prev, [field]: value, signatureDataUrl: "", signedAt: undefined,
+      ...prev, [field]: value, signatureDataUrl: "", signedAt: undefined, pendingDeclaration: undefined,
       privacyNotice: undefined, privacyConsentRevokedAt: undefined,
     }));
   }
 
   function updateWorkReportSignature(value: string, signedAt?: string, privacyNotice?: PrivacyNoticeSnapshot) {
     setWorkReport((prev) => ({
-      ...prev, signatureDataUrl: value, signedAt: value ? signedAt : undefined,
+      ...prev, signatureDataUrl: value, signedAt: value ? signedAt : undefined, pendingDeclaration: undefined,
       documentSnapshot: value ? captureWorkReportSnapshot(selected, quoteItems) : prev.documentSnapshot,
       signerName: privacyNotice?.signerName || prev.signerName,
       privacyNotice: value ? privacyNotice : undefined, privacyConsentRevokedAt: undefined,
@@ -6676,9 +6940,18 @@ function HomeContent() {
       documentSnapshot: signedAt && workReport.documentSnapshot
         ? workReport.documentSnapshot : captureWorkReportSnapshot(selected, quoteItems),
     };
-    const preserveDeclaration = sameWorkReportSignature(savedReportFor(selected), reportToSave)
-      && workReportDeclaration?.workReportId === reportToSave.id
-      && hasValidWorkReportSignature({ signatureDataUrl: workReportDeclaration?.signatureDataUrl || "", signedAt: workReportDeclaration?.signedAt });
+    const sameSignature = sameWorkReportSignature(savedReportFor(selected), reportToSave);
+    const preserveDeclaration = sameSignature && Boolean(workReportDeclaration
+      && signedDeclarationForReport(reportToSave, [workReportDeclaration]));
+    const retryDeclaration = workReport.pendingDeclaration;
+    if (retryDeclaration && (retryDeclaration.workspaceId !== workspaceId || !sameSignature || !workReport.id)) {
+      setMessage("A nyilatkozat azóta megváltozott munkalaphoz tartozik. Nyisd meg újra a mentett példányt.", "warning");
+      return;
+    }
+    if (sameSignature && normalizeAppointmentType(selected.appointmentType) === "installation" && !preserveDeclaration && !retryDeclaration) {
+      setMessage("A korábbi aláíráshoz nem található egyező nyilatkozat. Ellenőrizd az eladót és a készülékeket, majd kérj új aláírást.", "warning");
+      return;
+    }
 
     if (!beginAction("work-report")) return;
     setWorkReportBusy(true);
@@ -6713,7 +6986,17 @@ function HomeContent() {
       let data: any = null;
       let error: any = null;
 
-      if (currentAppointmentType === "maintenance") {
+      if (retryDeclaration) {
+        const result = await workspaceQuery(supabase.from("work_reports").select("*")
+          .eq("id", currentReportId).eq("customer_id", selected.id)).single();
+        if (currentWorkspaceId() !== workspaceId) return;
+        if (result.error) throw result.error;
+        const current = result.data && workReportFromRow(result.data);
+        if (!current || !reportBelongsToWork(current, selected) || !sameWorkReportSignature(current, reportToSave)) {
+          throw new Error("A mentett munkalap megváltozott. A nyilatkozat mentése előtt nyisd meg újra.");
+        }
+        data = result.data;
+      } else if (currentAppointmentType === "maintenance") {
         const result = currentReportId
           ? await workspaceQuery(supabase.from("work_reports").update(basePayload).eq("id", currentReportId)).select("*").single()
           : await supabase.from("work_reports").insert(basePayload).select("*").single();
@@ -6741,7 +7024,16 @@ function HomeContent() {
       if (!data?.id) throw new Error("A munkalap mentéséről nem érkezett visszaigazolás.");
       reportSaved = true;
       const persistedReport = workReportFromRow(data);
-      setWorkReport(persistedReport);
+      if (signedAt && !sameWorkReportSignature(persistedReport, reportToSave)) {
+        throw new Error("A mentett aláírás nem egyezik. Ellenőrizd a munkalapot.");
+      }
+      const pendingDeclaration = currentAppointmentType === "installation" && signedAt && !preserveDeclaration
+        ? retryDeclaration || {
+          workspaceId: workspaceId || "",
+          seller: sellerSnapshot(sellerCompanies, selectedSellerId),
+          items: workReportDeclarationItems.filter((_, index) => purchaseDeclarationItemKeys.includes(String(index))),
+        } : undefined;
+      setWorkReport(pendingDeclaration ? { ...persistedReport, pendingDeclaration } : persistedReport);
       // Later declaration/email/logging failures cannot leave an older signed report in the persisted cache.
       if (currentAppointmentType === "maintenance") {
         setMaintenanceReportsByCustomer((prev) => ({ ...prev, [selected.id]:
@@ -6769,11 +7061,11 @@ function HomeContent() {
       const isMaintenanceReport = currentAppointmentType === "maintenance";
       const isInstallationReport = currentAppointmentType === "installation";
       let savedPurchaseDeclaration: PurchaseDeclaration | null = preserveDeclaration ? workReportDeclaration! : null;
-      if (isInstallationReport && hasSignedReport && !preserveDeclaration) {
-        const seller = sellerSnapshot(sellerCompanies, selectedSellerId);
-        const declarationItems = workReportDeclarationItems.filter((_, index) => purchaseDeclarationItemKeys.includes(String(index)));
+      if (pendingDeclaration) {
+        const { seller, items: declarationItems } = pendingDeclaration;
         if (!declarationItems.length) throw new Error("Válassz legalább egy készüléket a vásárlási nyilatkozathoz, majd írasd alá újra.");
-        const legacySourceKey = `purchase_declarations:${selected.id}:${data.id}:${seller.id}`;
+        // New signatures create a separate immutable copy. The same signature has a stable retry key.
+        const legacySourceKey = `purchase_declarations:${selected.id}:${data.id}:${seller.id}:${Date.parse(signedAt!)}`;
         const declarationPayload = withWorkspace(declarationToRow({
           customerId: selected.id,
           appointmentId: selected.activeAppointmentId,
@@ -6785,7 +7077,8 @@ function HomeContent() {
         }));
         const declarationSourceMatch = await workspaceQuery(supabase
           .from("purchase_declarations")
-          .select("id")
+          .select("*")
+          .eq("customer_id", selected.id).eq("work_report_id", data.id)
           .eq("legacy_source_key", legacySourceKey))
           .maybeSingle();
 
@@ -6798,12 +7091,7 @@ function HomeContent() {
         }
 
         const declarationResult = declarationSourceMatch.data?.id
-          ? await workspaceQuery(supabase
-              .from("purchase_declarations")
-              .update(declarationPayload)
-              .eq("id", declarationSourceMatch.data.id))
-              .select("*")
-              .single()
+          ? declarationSourceMatch
           : await supabase
               .from("purchase_declarations")
               .insert(declarationPayload)
@@ -6817,8 +7105,19 @@ function HomeContent() {
           }
           throw declarationResult.error;
         }
-        savedPurchaseDeclaration = declarationFromRow(declarationResult.data);
+        savedPurchaseDeclaration = declarationResult.data ? declarationFromRow(declarationResult.data) : null;
+        if (!savedPurchaseDeclaration || !signedDeclarationForReport(persistedReport, [savedPurchaseDeclaration])) {
+          throw new Error("A vásárlási nyilatkozat mentése nem igazolt. Próbáld újra a nyilatkozat mentését.");
+        }
+        setWorkReportDeclaration(savedPurchaseDeclaration);
+        setPurchaseDeclarationsByCustomer((prev) => {
+          const current = prev[selected.id] || [];
+          return { ...prev, [selected.id]: [savedPurchaseDeclaration!, ...current.filter((item) => item.id !== savedPurchaseDeclaration?.id)] };
+        });
+        setWorkReport(persistedReport);
       }
+      const declarationSaved = Boolean(savedPurchaseDeclaration && signedDeclarationForReport(persistedReport, [savedPurchaseDeclaration]));
+      if (isInstallationReport && hasSignedReport && !declarationSaved) throw new Error("Hiányzik az aláírt vásárlási nyilatkozat.");
       // Both signed snapshots must exist before the server renders attachments.
       if (sendEmail) {
         setWorkReportEmailBusy(true);
@@ -6838,7 +7137,7 @@ function HomeContent() {
           customer: { ...selected, activeWorkReportId: data.id }, sentAt: emailSentAt,
           documents: isInstallationReport ? "both" : "work_report", workReportId: data.id,
           purchaseDeclarationIds: savedPurchaseDeclaration?.id ? [savedPurchaseDeclaration.id] : [],
-          checklist: isMaintenanceReport ? undefined : { worksheet: hasSignedReport, ...(isInstallationReport ? { purchaseDeclaration: hasSignedReport } : {}), signature: hasSignedReport, docsSent: true },
+          checklist: isMaintenanceReport ? undefined : { worksheet: hasSignedReport, ...(isInstallationReport ? { purchaseDeclaration: declarationSaved } : {}), signature: hasSignedReport, docsSent: true },
         });
         if (currentWorkspaceId() !== workspaceId) return;
         const deliveryUpdate = await workspaceQuery(supabase.from("work_reports").update({ email_sent_at: emailSentAt })
@@ -6865,7 +7164,7 @@ function HomeContent() {
       if (!isMaintenanceReport) {
         await updateChecklistForCustomer(selected, {
           worksheet: hasSignedReport,
-          ...(isInstallationReport ? { purchaseDeclaration: hasSignedReport } : {}),
+          ...(isInstallationReport ? { purchaseDeclaration: declarationSaved } : {}),
           signature: hasSignedReport,
           ...(sendEmail && hasSignedReport ? { docsSent: true } : {}),
         });
@@ -6898,13 +7197,6 @@ function HomeContent() {
         });
       } else {
         setWorkReportsByCustomer((prev) => ({ ...prev, [workReportKeyFromReport(savedReportForState, selected.id)]: savedReportForState }));
-      }
-      if (savedPurchaseDeclaration) {
-        setWorkReportDeclaration(savedPurchaseDeclaration);
-        setPurchaseDeclarationsByCustomer((prev) => {
-          const current = prev[selected.id] || [];
-          return { ...prev, [selected.id]: [savedPurchaseDeclaration, ...current.filter((item) => item.id !== savedPurchaseDeclaration?.id)] };
-        });
       }
       setWorkReport(savedReportForState);
       if (isMaintenanceReport) {
@@ -6958,6 +7250,8 @@ function HomeContent() {
     if (documentPreviewDeclarationId) {
       return declarations.find((item) => item.id === documentPreviewDeclarationId);
     }
+    const currentDeclaration = signedDeclarationForReport(savedReportFor(customer, "installation"), declarations);
+    if (currentDeclaration) return currentDeclaration;
     if (customer.activeAppointmentId) {
       return declarations.find((item) => item.appointmentId === customer.activeAppointmentId);
     }
@@ -6991,8 +7285,9 @@ function HomeContent() {
     if (row.action === "MaintenanceBundle") return maintenanceReportsFor(customer).length > 0;
     if (row.action === "MaintenanceReport") return Boolean(row.reportId);
     if (row.action === "Munkalap") return signed;
-    if (row.action === "Nyilatkozat") return signed;
-    if (row.action === "MunkalapNyilatkozat") return signed;
+    if (row.action === "Nyilatkozat") return purchaseDeclarationsFor(customer).some(item =>
+      item.id === row.purchaseDeclarationId && hasValidWorkReportSignature({signatureDataUrl: item.signatureDataUrl || "", signedAt: item.signedAt}));
+    if (row.action === "MunkalapNyilatkozat") return signed && effectiveChecklistFor(customer).purchaseDeclaration;
     if (row.action === "Ajánlat") return row.status.includes("Elküld") || customer.status === "Ajánlat elküldve";
     if (row.action === "Időpont") return row.status.includes("Elküld") || row.status.includes("Rögzít");
     if (row.action === "Számla") return row.status.includes("Kész") || row.status.includes("Kiállít");
@@ -7280,6 +7575,12 @@ function HomeContent() {
   }
 
   function renderWarehouseQuickView() {
+    if (inventoryRead.phase !== "ready") {
+      return <Card title="Raktár gyorsnézet">
+        <p role="status">{inventoryRead.phase === "loading" ? "Készlet betöltése…" : "A készlet nem frissült."}</p>
+        <button type="button" className="mt-3 rounded-xl bg-cyan-300/10 px-4 py-3 font-bold" onClick={() => navigateToView("warehouse")}>Raktár megnyitása</button>
+      </Card>;
+    }
     const warehouseRows = products
       .map((product: any) => {
         const stock = stockOf(product.id);
@@ -7379,6 +7680,9 @@ function HomeContent() {
       return <Shell>
         <div className="print:hidden">
           <Back onClick={() => goBack(documentBackView)} />
+          {visible && preview.document.kind === "sent" && <div className="mb-4 rounded-2xl border border-white/10 bg-white/5 p-4">
+            <QuoteDeliveryStatus key={preview.document.id} onCheck={() => checkQuoteDelivery(preview.customer.id, preview.document.id)} />
+          </div>}
           {visible ? <button type="button" onClick={() => window.print()} className="document-action-button mb-5 rounded-2xl bg-white/10 px-5 py-4 font-black text-white">Nyomtatás / mentés PDF-be</button> : null}
         </div>
         {visible ? <div className="print-document-area"><QuoteDocumentVersionPreview document={preview.document} customer={preview.customer} workspaceSettings={workspaceSettings} /></div>
@@ -7467,7 +7771,7 @@ function HomeContent() {
     );
   }
 
-  function renderDocumentLibraryCustomerCard(customer: Customer) {
+  function renderDocumentLibraryCustomerCard(customer: Customer, batch?: QuoteBatch) {
     const sections = documentLibrarySectionsFor(customer);
 
     return (
@@ -7484,7 +7788,7 @@ function HomeContent() {
         <div className="space-y-3">
           <section className="rounded-3xl border border-white/10 bg-slate-950/40 p-3">
             <h3 className="mb-2 px-1 text-sm font-black uppercase tracking-wide text-slate-400">Árajánlatok</h3>
-            {renderQuoteDocuments(customer, "documents")}
+            {renderQuoteDocuments(customer, "documents", batch)}
           </section>
           {sections.map((section) => renderDocumentLibrarySection(customer, section.title, section.rows))}
         </div>
@@ -7497,12 +7801,38 @@ function HomeContent() {
     const documentCustomers = filteredCustomers;
     const documentPagination = documentCustomerPagination;
     const visibleDocumentCustomers = visibleDocumentCustomersForLoad;
+    if (showingQuoteHistory && historyFilter) {
+      const { workspaceId, userId } = historyFilter;
+      return <Shell>
+        <Back onClick={() => { setHistoryFilter(null); goBack(); }} />
+        <Card title="Kiküldött árajánlatok">
+          <div className="mb-4 flex flex-wrap gap-2">
+            <button type="button" className="document-action-button rounded-xl bg-white/10 px-4 py-3 text-sm font-bold"
+              onClick={() => setHistoryFilter(null)}>Dokumentumok ügyfelenként</button>
+            <button type="button" className="document-action-button rounded-xl bg-white/10 px-4 py-3 text-sm font-bold"
+              onClick={() => openTask("quotes")}>Utánkövetés</button>
+          </div>
+          <QuoteHistory key={JSON.stringify([workspaceId, userId])} filter={historyFilter} onFilter={setHistoryFilter}
+            customers={customers} onCheck={checkQuoteDelivery} onCustomer={customer => openCustomer(customer, "lead")}
+            onPreview={(customer, document) => {
+              if (currentWorkspaceId() !== workspaceId || authUserIdRef.current !== userId || currentViewRef.current !== "documents") return;
+              setQuoteVersionPreview({ workspaceId, userId, customer, document });
+              setDocumentPreviewType("quote_version");
+              setDocumentBackView("documents");
+              navigateToView("documentPreview");
+            }} />
+        </Card>
+      </Shell>;
+    }
     return (
       <Shell>
         <Back onClick={()=>goBack()}/>
         <Layout>
           <Main>
             <Card title="Dokumentumok ügyfelenként">
+              {activeWorkspace && <button type="button" onClick={onOpenQuoteHistory} className="document-action-button mb-4 rounded-2xl bg-cyan-300 px-5 py-3 font-black text-slate-950">
+                Kiküldött árajánlatok
+              </button>}
               <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-[1fr_220px_auto_auto_auto]">
                 <input className="input" value={customerSearch} onChange={(event)=>setCustomerSearch(event.target.value)} placeholder="Keresés név, telefon, település, cím vagy klíma alapján..." />
                 <select className="input" value={customerStatusFilter} onChange={(event)=>setCustomerStatusFilter(event.target.value)}>
@@ -7513,10 +7843,15 @@ function HomeContent() {
                 <button type="button" onClick={() => void exportAllDocumentData()} disabled={documentExportBusy || dataLoading} className="document-action-button rounded-2xl bg-emerald-300 px-5 py-4 font-black text-slate-950 disabled:opacity-60">{documentExportBusy ? "Export..." : "Teljes Excel export"}</button>
                 <button type="button" onClick={() => void exportSignedDocumentArchive()} disabled={signedDocumentArchiveBusy || dataLoading} className="document-action-button rounded-2xl bg-orange-400 px-5 py-4 font-black text-slate-950 disabled:opacity-60">{signedDocumentArchiveBusy ? "Mentés..." : "Aláírt doksik ZIP"}</button>
               </div>
+              <DocumentExportOptions key={JSON.stringify([activeWorkspace?.id, user.id])} busy={documentExportBusy || dataLoading}
+                canReadHistory={Boolean(activeWorkspace?.id)} onExport={exportAllDocumentData} />
               {hasCustomerFilter ? <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl bg-white/5 p-3 text-sm font-bold text-slate-300"><span>{documentCustomers.length} találat</span><button onClick={clearCustomerFilter} className="document-action-button rounded-xl bg-white/10 px-3 py-2 text-cyan-100">Szűrő törlése</button></div> : null}
               <div className="space-y-4">
                 {documentCustomers.length === 0 ? <div className="rounded-2xl bg-white/10 p-4 font-black text-slate-300">Nincs találat.</div> : null}
-                {visibleDocumentCustomers.map((customer)=>renderDocumentLibraryCustomerCard(customer))}
+                <QuoteDocumentPage key={JSON.stringify([user.id, activeWorkspace?.id, visibleDocumentCustomersForLoadKey, documentRefresh])}
+                  workspaceId={activeWorkspace?.id ?? ""} customerIds={visibleDocumentCustomers.map(customer => customer.id)}>
+                  {batch => visibleDocumentCustomers.map(customer => renderDocumentLibraryCustomerCard(customer, batch))}
+                </QuoteDocumentPage>
               </div>
               <PaginationControls currentPage={documentPagination.currentPage} pageCount={documentPagination.pageCount} totalCount={documentCustomers.length} label="ügyfél" onPageChange={setDocumentPage} />
             </Card>
@@ -7570,7 +7905,7 @@ function HomeContent() {
     navigateToView("quotePreview");
   }
 
-  function renderQuoteDocuments(customer: Customer, source: "documents" | "work") {
+  function renderQuoteDocuments(customer: Customer, source: "documents" | "work", batch?: QuoteBatch) {
     if (!activeWorkspace || !user || !customer.id) return null;
     const workspaceId = activeWorkspace.id;
     const userId = user.id;
@@ -7585,6 +7920,7 @@ function HomeContent() {
       return sentAt ? [{ id: doc.id || `${doc.appointmentId || customer.id}:${sentAt}`, sentAt, appointmentId: doc.appointmentId, quoteId: linkedQuoteId }] : [];
     });
     return <QuoteDocuments workspaceId={workspaceId} customerId={customer.id} appointmentId={appointmentId}
+      batch={batch}
       activeQuoteId={source === "work" ? customer.activeQuoteId : undefined} receipts={receipts}
       revision={documentRefresh + timeValue(customer.quoteSentAt)}
       onPreview={document => {
@@ -7604,7 +7940,7 @@ function HomeContent() {
     const generation = authLoadGenerationRef.current;
     const current = () => currentWorkspaceId() === workspaceId && authLoadGenerationRef.current === generation
       && selectedCustomerIdRef.current === customer.id && currentViewRef.current === "additionalQuote";
-    return <AdditionalQuotePanel key={`${workspaceId}:${customer.id}`} sessionScope={JSON.stringify([workspaceId, user.id])}
+    return <AdditionalQuotePanel key={JSON.stringify([workspaceId, user.id, customer.id])} sessionScope={JSON.stringify([workspaceId, user.id])}
       customer={customer} products={products} settings={workspaceSettings}
       onBack={() => goBack()} onSend={async (items, pricingMode, issuedAt, deliveryId) => {
         if (!current()) throw new Error("Az aktív ügyfél vagy munkaterület megváltozott.");
@@ -7717,13 +8053,19 @@ function HomeContent() {
 
   if (view==="schedule") {
     const isExistingSchedule = Boolean(selected.date) && normalizeAppointmentType(selected.appointmentType) === normalizedScheduleAppointmentType;
+    const showChoice = normalizedScheduleAppointmentType === "installation" && selected.quotePricingMode === "alternatives"
+      && !selected.stockDeducted && cleanQuoteItems(quoteItems).length > 1;
+    const selectedIndex = showChoice && installationChoice?.work === selected && installationChoice.items === quoteItems
+      ? installationChoice.index : undefined;
+    const chosen = showChoice ? acceptedInstallationItem(quoteItems, selectedIndex) : undefined;
+    const bookingItems = showChoice ? (chosen ? [chosen] : []) : quoteItems;
     const availability = {
       customers: allWorkCustomers,
       date: scheduleDate,
       selectedCustomerId: selected.id,
       selectedAppointmentId: isExistingSchedule ? selected.activeAppointmentId : undefined,
       appointmentType: normalizedScheduleAppointmentType,
-      items: quoteItems,
+      items: bookingItems,
     };
     const free = availableAppointmentSlots(availability);
     const freeStartTimes = availableAppointmentStartTimes({ ...availability, includeTime: scheduleTime });
@@ -7743,15 +8085,18 @@ function HomeContent() {
         freeSlots={free}
         freeStartTimes={freeStartTimes}
         quoteItems={quoteItems}
+        bookingItems={bookingItems}
+        chosenIndex={selectedIndex}
+        onChooseAlternative={showChoice ? (index) => setInstallationChoice({ work: selected, items: quoteItems, index }) : undefined}
         products={products}
         maintenanceInstallationWorks={normalizedScheduleAppointmentType === "maintenance" ? customerInstallationWorks(selected) : []}
         maintenanceSelectionLocked={Boolean(selected.activeAppointmentId && (selected.status === "Lezárva" || hasCustomerSignature(selected, "maintenance")))}
         maintenanceInstallationIds={selected.maintenanceInstallationIds ?? (normalizedScheduleAppointmentType === "maintenance" ? (customerInstallationWorks(selected).map((work) => work.activeAppointmentId).filter(Boolean) as string[]) : [])}
-        totalQuantity={q}
+        totalQuantity={showChoice ? qty(bookingItems) : q}
         sendAppointmentNotice={sendAppointmentNotice}
         appointmentEmailBusy={appointmentEmailBusy}
         onBack={()=>goBack(isExistingSchedule ? "work" : "quote")}
-        onSaveSchedule={saveSchedule}
+        onSaveSchedule={()=>void saveSchedule(selectedIndex)}
         onSelectDate={setScheduleDate}
         onMode={setMode}
         onStep={step}
@@ -7887,7 +8232,26 @@ function HomeContent() {
 
   return (
     <Shell>
-      <header className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+      {!classicDashboard ? <header className="wd-header">
+        <div className="wd-brand">
+          <div><h1>Alin<span>Flow</span></h1>{workspaceSchemaAvailable && activeWorkspace && <p>{activeWorkspace.name}</p>}</div>
+          <ThemeToggle compact />
+          <button type="button" className="wd-switch text-xs" onClick={() => changeDashboard(true)}>Klasszikus nézet</button>
+          <button type="button" title="Kilépés" aria-label="Kilépés" onClick={handleLogout} className="wd-logout">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/>
+            </svg>
+          </button>
+        </div>
+        <div className="wd-links">
+          <button type="button" onClick={startNewCustomer}>+ Új ügyfél</button>
+          <button type="button" onClick={() => document.getElementById("ugyfelkereso")?.scrollIntoView()}>Ügyfélkereső</button>
+          <button type="button" onClick={() => navigateToView("maintenanceMap")}>Térkép</button>
+          <button type="button" onClick={() => navigateToView("documents")}>Dokumentumok</button>
+          <button type="button" onClick={() => navigateToView("archive")}>Lezárt ({archivedCustomers.length})</button>
+          <button type="button" onClick={() => navigateToView("settings")}>Beállítások</button>
+        </div>
+      </header> : <header className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-5xl font-black">Alin<span className="text-cyan-300">Flow</span></h1>
@@ -7907,35 +8271,34 @@ function HomeContent() {
         </div>
         <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 [&>button]:min-w-0 [&>button]:px-2 [&>button]:py-3 [&>button]:text-center [&>button]:text-sm [&>button]:leading-tight sm:flex sm:flex-wrap sm:gap-3 sm:[&>button]:px-5 sm:[&>button]:py-4 sm:[&>button]:text-base">
           <Btn onClick={startNewCustomer}>+ Új ügyfél</Btn>
+          <Btn onClick={() => changeDashboard(false)}>Munkanap nézet</Btn>
           <Btn onClick={() => navigateToView("maintenanceMap")}>Térkép</Btn>
           <Btn color="blue" onClick={() => navigateToView("documents")}>Dokumentumok</Btn>
           <Btn color="green" onClick={() => navigateToView("warehouse")}>Raktár</Btn>
           <Btn color="red" onClick={() => navigateToView("archive")}>Lezárt ({archivedCustomers.length})</Btn>
           <button onClick={handleLogout} className="rounded-2xl border border-white/10 bg-white/10 px-5 py-4 font-black text-cyan-100">Kilépés</button>
         </div>
-      </header>
+      </header>}
       {renderQuickAppointmentDialog()}
       {renderQuickAppointmentEmailPrompt()}
 
-      <Stats products={products} customers={activeCustomers} sentQuoteCount={activeCustomers.filter(customerHasSentQuoteAwaitingAppointment).length} stockOf={stockOf} reservedForProduct={reservedForProduct} onSelect={openTask}/>
+      {!classicDashboard && <WorkdayPanel key={`${user.id}:${activeWorkspace?.id || "legacy"}`} date={calDate} onDate={setCalDate}
+        jobs={calendarCustomers} onNew={openQuickAppointment} onOpen={c => openCustomer(c, "work")}
+        onHistory={activeWorkspace ? onOpenQuoteHistory : () => openTask("quotes")}
+        onStock={() => navigateToView("warehouse")} loading={dataLoading} />}
+      <Stats products={products} customers={activeCustomers} works={taskWorks} stockReady={inventoryRead.phase === "ready"}
+        compact={!classicDashboard} sentQuoteCount={activeCustomers.filter(customerHasSentQuoteAwaitingAppointment).length}
+        stockOf={stockOf} reservedForProduct={reservedForProduct} onSelect={openTask}/>
 
-      <section className="space-y-6 xl:hidden">
+      <section className="grid items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(360px,430px)] 2xl:grid-cols-[minmax(0,2.25fr)_minmax(380px,460px)]">
+        <div id="teljes-naptar" className="min-w-0 space-y-6">
         <Calendar workspaceId={activeWorkspace?.id} userId={user.id} mode={mode} date={calDate} customers={calendarCustomers} onMode={setMode} onStep={step} onOpen={c=>openCustomer(c,"work")} onCreate={openQuickAppointment} googleCalendar={googleCalendar.status} googleCalendarError={googleCalendar.error} managedCalendarAppointmentIds={managedCalendarAppointmentIds} manualCalendarEmail={workspaceSettings.companyProfile.manualCalendarEmail}/>
-        {renderCustomerSearchPanel()}
-        {renderDraftNoticePanel()}
-        {renderDashboardLeadsPanel()}
-        {renderWarehouseQuickView()}
-      </section>
-
-      <section className="hidden gap-6 xl:grid xl:grid-cols-[minmax(0,2fr)_minmax(360px,430px)] xl:items-start 2xl:grid-cols-[minmax(0,2.25fr)_minmax(380px,460px)]">
-        <div className="space-y-6">
-          <Calendar workspaceId={activeWorkspace?.id} userId={user.id} mode={mode} date={calDate} customers={calendarCustomers} onMode={setMode} onStep={step} onOpen={c=>openCustomer(c,"work")} onCreate={openQuickAppointment} googleCalendar={googleCalendar.status} googleCalendarError={googleCalendar.error} managedCalendarAppointmentIds={managedCalendarAppointmentIds} manualCalendarEmail={workspaceSettings.companyProfile.manualCalendarEmail}/>
-          {renderDashboardLeadsPanel()}
+          <div className="hidden xl:block">{renderDashboardLeadsPanel()}</div>
         </div>
-
-        <aside className="space-y-6 xl:sticky xl:top-6">
+        <aside id="ugyfelkereso" className="min-w-0 space-y-6 xl:sticky xl:top-6">
           {renderCustomerSearchPanel()}
           {renderDraftNoticePanel()}
+          <div className="xl:hidden">{renderDashboardLeadsPanel()}</div>
           {renderWarehouseQuickView()}
         </aside>
       </section>

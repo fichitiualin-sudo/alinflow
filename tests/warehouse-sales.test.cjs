@@ -32,7 +32,7 @@ test("reserved climate sales include only dated, unfinished installation reserva
     { appointmentType: "maintenance" }, { status: "Lezárva" },
     { status: "Lemondva" }, { stockDeducted: true },
   ].map((patch, index) => work({ ...patch, activeAppointmentId: `excluded-${index}` }));
-  assert.deepEqual(f.summarize([work(), ...excluded]), { total: 300000, incompleteWorkCount: 0 });
+  assert.deepEqual(f.summarize([work(), ...excluded]), { total: 0, estimatedTotal: 300000, estimatedWorkCount: 1, incompleteWorkCount: 0 });
   assert.deepEqual(f.summarize(excluded), { total: 0, incompleteWorkCount: 0 });
 });
 
@@ -41,7 +41,7 @@ test("legacy installation type and overdue unfinished reservations retain their 
   assert.deepEqual(f.summarize([
     work({ appointmentType: undefined }),
     work({ activeAppointmentId: "older-work", date: "2025-01-01", quoteItems: [item({ customPrice: 250000 })] }),
-  ]), { total: 550000, incompleteWorkCount: 0 });
+  ]), { total: 250000, estimatedTotal: 300000, estimatedWorkCount: 1, incompleteWorkCount: 0 });
 });
 
 test("saved quote prices and quantities determine sales including installation, not current catalog prices", () => {
@@ -57,11 +57,11 @@ test("saved quote prices and quantities determine sales including installation, 
   assert.deepEqual(f.summarize(works, changedCatalog), expected, "later catalog changes must not reprice saved reservations");
 });
 
-test("legacy lines without saved price use the active catalog full installation price", () => {
+test("legacy lines without saved price use the active catalog full installation price only as a separate estimate", () => {
   const f = fixture();
   assert.deepEqual(f.summarize([work({ quoteItems: [
     item({ quantity: 2 }), item({ productId: "synthetic-ac-b", quantity: 1, customPrice: "" }),
-  ] })]), { total: 800000, incompleteWorkCount: 0 });
+  ] })]), { total: 0, estimatedTotal: 800000, estimatedWorkCount: 1, incompleteWorkCount: 0 });
 });
 
 test("separate booked appointments for the same customer are both included at their own agreed prices", () => {

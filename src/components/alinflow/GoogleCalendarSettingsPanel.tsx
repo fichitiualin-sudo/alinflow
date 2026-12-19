@@ -63,6 +63,8 @@ export function GoogleCalendarSettingsPanel({ workspaceId, userId, status, loadi
             {status.email ? <p className="break-all text-slate-200">{status.email}{status.calendarName ? ` · ${status.calendarName}` : ""}</p> : null}
             <p className="text-slate-300">Az összekapcsolás után létrehozott időpontok automatikusan bekerülnek a naptárba. Módosításuk és lemondásuk is követi az AlinFlow-t.</p>
             <p className="text-slate-400">A korábbi, kézzel felvett eseményeket nem tölti át újra.</p>
+            {status.lastSuccessAt ? <p className="text-slate-300">Utolsó sikeres eseményfrissítés · {new Date(status.lastSuccessAt).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })}</p>
+              : status.connected && <p className="text-slate-400">{status.lastSuccessAt === null ? "Még nincs igazolt eseményfrissítés." : "Az utolsó sikeres frissítés ideje nem érhető el."}</p>}
             {status.pending > 0 ? <p className="font-bold text-amber-200">{status.pending} időpont naptárfrissítése várakozik.</p> : null}
           </div>
           {status.canManage ? status.connected ? (

@@ -1,0 +1,121 @@
+/* Scoped to the optional workday layout. Printed documents keep their own styles. */
+.wd, .wd-header {
+  --wd-bg:#102130; --wd-line:#2b3c4a; --wd-ink:#f1faf9; --wd-muted:#b1c6ce;
+  --wd-tint:#153c3c; --wd-accent:#76e3d4; --wd-on:#082c2a;
+  color:var(--wd-ink); font-variant-numeric:tabular-nums;
+}
+html[data-theme="light"] :is(.wd,.wd-header) {
+  --wd-bg:#fff; --wd-line:#d8e5e5; --wd-ink:#152e32; --wd-muted:#536c70;
+  --wd-tint:#e7f6f1; --wd-accent:#006f67; --wd-on:#fff;
+}
+.wd :is(button,a),.wd-header button {min-height:44px;font-weight:700;touch-action:manipulation}
+.wd :is(a,button,summary):focus-visible,.wd-header button:focus-visible {outline:3px solid var(--wd-accent);outline-offset:2px}
+.wd :is(button,a):disabled {opacity:.55}
+.wd-header,.wd-brand,.wd-links,.wd-nav,.wd-nav>*,.wd-heading,.wd-tools,.wd-tools label,.wd-weekhead,.wd-count,.wd-state,.wd-address,.wd-shortcuts,.wd-pager {display:flex;align-items:center;gap:12px}
+.wd-header,.wd-heading,.wd-count,.wd-state,.wd-pager {justify-content:space-between}
+.wd-header,.wd-links,.wd-heading,.wd-state,.wd-shortcuts {flex-wrap:wrap}
+.wd-brand h1 {font-size:26px;font-weight:850;letter-spacing:-1px;line-height:1.04}
+.wd-brand h1 span,.wd a,.wd-header .wd-switch {color:var(--wd-accent)}
+.wd-brand p,.wd-heading p,.wd-count span,.wd-info strong,.wd-address,.wd-empty,.wd-week button,.wd-focus>p {font-size:14px;color:var(--wd-muted)}
+.wd-links {gap:6px;max-width:100%}
+.wd-header .wd-links button,.wd-tools label,.wd-weekhead button,.wd-shortcuts a,.wd-pager button {
+  border:1px solid var(--wd-line);border-radius:11px;padding:8px 13px;background:var(--wd-bg);font-size:14px;
+}
+.wd-header .wd-links button:hover,.wd button:not(.wd-primary,[aria-pressed=true]):hover,.wd a:hover {background:var(--wd-tint)}
+.wd .wd-primary,.wd-header .wd-links button:first-child,.wd-week button[aria-pressed=true] {
+  border-radius:12px;color:var(--wd-on);background:var(--wd-accent);padding:11px 16px;font-weight:750;
+}
+.wd-header .wd-links button:first-child{padding:9px 13px}
+.wd{scroll-margin:20px}
+.wd-nav {justify-content:center;gap:20px;border-block:1px solid var(--wd-line);padding:4px 0}
+.wd-nav>* {gap:7px;padding:0 12px;border-radius:9px;font-size:15px;justify-content:center}
+.wd-nav a:first-child{color:var(--wd-accent);background:var(--wd-tint)}
+.wd-heading {margin:24px 0 18px}
+.wd-heading h2{font-size:clamp(25px,2.1vw,36px);font-weight:770;line-height:1.17;letter-spacing:-.7px;margin-bottom:4px}
+.wd-tools{max-width:100%;gap:9px}
+.wd-tools label{min-width:0;gap:8px;color:var(--wd-muted);height:46px}
+.wd-tools label:focus-within{box-shadow:0 0 0 2px var(--wd-accent)}
+#munkanap .wd-tools input[type=search]{border:0!important;padding:0!important;color:var(--wd-ink)!important;background:transparent!important;box-shadow:none!important;font-size:16px;min-width:0;outline:none;width:100%;max-width:230px;font-weight:500}
+.wd-brand{max-width:100%;flex-wrap:wrap;overflow-wrap:anywhere}
+.wd-brand .theme-toggle,.wd-brand .wd-switch{font-size:13px;line-height:1.28;padding:6px;max-width:100%}
+.wd-brand .wd-logout{display:grid;place-items:center;min-width:40px;color:var(--wd-muted)}
+.wd svg {flex:none}
+.wd-grid {display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:start;gap:22px}
+.wd-paper {background:var(--wd-bg);border-radius:20px;border:1px solid var(--wd-line);overflow-wrap:anywhere;box-shadow:0 5px 16px #091c2205;padding:20px}
+.wd-weekhead {gap:6px}
+.wd-weekhead h3 {margin-right:auto;font-size:19px;font-weight:740;letter-spacing:-.45px}
+.wd-weekhead button{font-size:21px;padding:2px;min-width:44px}
+.wd-weekhead button:nth-of-type(2){font-size:14px;color:var(--wd-accent);border-color:transparent}
+.wd-week {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:17px 0 14px}
+.wd .wd-week button {display:grid;justify-items:center;align-content:center;gap:1px;padding:9px 1px 5px;border-radius:12px;font-size:13px;font-weight:620}
+.wd-week b {font-weight:760;font-size:20px;line-height:1.3}
+.wd-week span {height:13px;letter-spacing:1px;font-size:13px;line-height:1}
+.wd-count {border-top:1px solid var(--wd-line);padding:16px 6px 6px}
+.wd-job {display:grid;grid-template-columns:62px minmax(0,1fr) 16px;align-items:center;width:100%;text-align:left;gap:15px;border:1px solid transparent;border-radius:13px;padding:15px 12px;--rail:var(--wd-accent)}
+.wd-job[data-kind=maintenance]{--rail:#a78bfa}
+.wd-job[data-kind=survey]{--rail:#669aeb}
+.wd-job[data-kind=other]{--rail:#dc9755}
+.wd-job[aria-pressed=true]{background:var(--wd-tint);border-color:color-mix(in srgb,var(--wd-accent) 42%,transparent)}
+.wd-time,.wd-who{display:grid;gap:2px}
+.wd-who{border:0;border-left:4px solid var(--rail);padding-left:16px}
+.wd-time span+span,.wd-who small,.wd-job>span:last-child{font-size:14px;color:var(--wd-muted);font-weight:500}
+.wd-job>span:last-child{font-size:22px}
+.wd-who b{font-size:18px;font-weight:720;line-height:1.24}
+.wd-who small:last-child{font-weight:640;font-size:13px}
+.wd-focus{padding:26px;position:sticky;top:18px}
+.wd-state {font-size:14px;gap:6px}
+.wd-state span {font-weight:730;color:var(--wd-accent);padding:5px 10px;border-radius:8px;background:var(--wd-tint)}
+.wd-focus h3 {font-weight:770;font-size:26px;letter-spacing:-.6px;line-height:1.22;margin:20px 0 6px}
+.wd-address{gap:7px}
+.wd-info {padding-top:15px;margin-top:18px;border-top:1px solid var(--wd-line)}
+.wd-info p{margin-top:5px;white-space:pre-line;max-height:180px;overflow:auto}
+.wd-shortcuts{margin-top:16px}
+.wd-shortcuts a {display:flex;align-items:center;justify-content:center;flex:1}
+.wd-focus .wd-primary{margin-top:13px;width:100%}
+.wd-focus>a{display:inline-flex;align-items:center;margin-top:12px}
+.wd-overdue{margin-top:12px;border-top:1px solid var(--wd-line);padding-top:8px}
+.wd-overdue summary{cursor:pointer;min-height:46px;list-style:none;display:flex;align-items:center;gap:9px;font-weight:720}
+.wd-overdue summary:after{content:"+";margin-left:auto;font-size:19px}
+.wd-overdue[open] summary:after{content:"−"}
+.wd-overdue svg{color:#d69038}
+.wd-overdue p{color:var(--wd-muted);font-size:14px;margin-bottom:10px}
+.wd-overdue>button{display:block;width:100%;text-align:left;padding-block:10px;font-weight:500;border-top:1px solid var(--wd-line)}
+.wd-overdue>button b{color:var(--wd-accent)}
+.wd-empty{padding:20px 6px}
+.wd-empty button {color:var(--wd-accent)}
+.wd-pager{margin:10px 0;font-size:14px}
+#teljes-naptar,#ugyfelkereso{scroll-margin:16px}
+@media(max-width:1050px){.wd-grid{gap:14px;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}.wd-paper{padding:16px}}
+@media(max-width:860px){.wd-grid{grid-template-columns:1fr}.wd-focus{display:none}.wd-job[aria-pressed=true]{border-color:transparent;background:transparent}.wd-header{gap:10px}.wd-nav{gap:5px}.wd-heading{gap:12px}.wd-tools{flex:1;justify-content:end}.wd-heading .wd-primary{white-space:nowrap}}
+@media(max-width:680px){
+  main:has(.wd-header){padding-bottom:calc(86px + env(safe-area-inset-bottom))}
+  .wd-header .wd-links{display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+  .wd-header .wd-links button,.wd-header .wd-links button:first-child{font-size:13px;line-height:1.2;padding:6px 2px;overflow-wrap:anywhere}
+  .wd-brand{display:grid;grid-template-columns:minmax(0,1fr) auto 75px 40px;gap:4px;width:100%}
+  .wd-brand .theme-toggle,.wd-brand .wd-switch{font-size:12px;padding:4px}
+  .wd-brand h1{font-size:21px}
+  .wd-brand p{font-size:12px}
+  .wd-nav{position:fixed;inset:auto 0 0;z-index:25;display:grid;grid-template-columns:repeat(4,1fr);background:var(--wd-bg);padding:5px 4px calc(5px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px #0e222910}
+  .wd-nav>*{flex-direction:column;gap:3px;font-size:12px;padding:6px 1px}
+  .wd-heading{display:grid;grid-template-columns:minmax(0,1fr);margin:0 0 14px}
+  .wd-tools{justify-content:stretch}.wd-tools label{flex:1;padding:8px}
+  .wd .wd-primary{font-size:14px;padding:11px 12px}
+  .wd-paper{padding:14px;border-radius:16px}.wd-weekhead h3{font-size:17px}.wd-week{gap:2px;margin:12px 0}
+  .wd-week b{font-size:17px}.wd-week span{letter-spacing:0}.wd-weekhead button{min-width:38px}
+  .wd-job{padding:13px 3px;grid-template-columns:48px minmax(0,1fr) 12px;gap:8px}.wd-who{padding-left:10px;border-width:3px}
+  .wd-who b{font-size:16px}.wd-who small,.wd-who small:last-child{font-size:12px}.wd-count{padding:11px 0 6px}.wd-paper{padding-bottom:9px}
+}
+@media(max-width:370px){.wd-paper{padding:10px}.wd-weekhead{gap:3px}.wd-weekhead h3{font-size:16px}.wd-weekhead button{min-width:35px}.wd-header .wd-links button{font-size:12px}.wd-week{gap:1px}.wd-nav>*{font-size:11px}}
+@media(max-width:365px){
+  .wd-header .wd-links{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wd-brand{grid-template-columns:minmax(82px,1fr) auto 72px 36px}
+  .wd-brand .wd-logout{min-width:36px}
+  .wd-brand h1{font-size:19px}
+  .wd-count,.wd-weekhead,.wd-pager{flex-wrap:wrap}
+}
+.wd-time span:first-child{font-size:clamp(16px,1rem,18px);white-space:nowrap}
+.wd-overdue summary,.wd-overdue button,.wd-heading,.wd-header button,.wd+.grid button{overflow-wrap:anywhere;min-width:0}
+.wd-overdue summary,.wd-overdue button{font-size:clamp(15px,1rem,20px)}
+.wd-overdue summary:after{flex:none}
+@media(max-width:23rem){.wd+.grid{grid-template-columns:minmax(0,1fr)}}
+@media print{.wd-nav,.wd-heading .wd-tools,.wd-shortcuts,.wd-focus .wd-primary{display:none}}

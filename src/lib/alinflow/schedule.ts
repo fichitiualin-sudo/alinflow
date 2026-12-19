@@ -10,7 +10,9 @@ import {
 
 export function appointmentIntervalsForDay(customers: Customer[], date: string, selectedCustomerId?: string, selectedAppointmentId?: string) {
   const dayCustomers = customers.filter((customer) => {
-    if (customer.date !== date || String(customer.status || "").trim().toLocaleLowerCase("hu-HU") === "lemondva") return false;
+    if (customer.date !== date || customer.appointmentCancelledAt || String(customer.status || "").trim().toLocaleLowerCase("hu-HU") === "lemondva") return false;
+    if (customer.status === "Lezárva" && customer.appointmentType === "installation"
+      && (customer.historicalInstallation || customer.maintenanceOrigin === "external")) return false;
     if (selectedAppointmentId && customer.activeAppointmentId === selectedAppointmentId
       && (!selectedCustomerId || customer.id === selectedCustomerId)) return false;
     return true;

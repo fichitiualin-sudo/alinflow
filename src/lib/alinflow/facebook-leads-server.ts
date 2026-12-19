@@ -1,7 +1,8 @@
 // Server module: Node crypto and credentials must never enter a client bundle.
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "./server-auth";
+import { lastIntegrationSuccess } from "./integration-health";
 import {
   isFacebookId, normalizeFacebookLead, parseFacebookLeadsConfig, validateFacebookGraphLead,
   type FacebookGraphLead, type FacebookLeadsConfig, type FacebookLeadStatus, type FacebookLeadSyncResult,
@@ -39,6 +40,14 @@ export function facebookLeadStatus(workspaceId: string): FacebookLeadStatus {
       : "Ehhez a munkaterülethez még nincs beállítva Facebook-kapcsolat.",
     climateNames: configured && config ? [...new Set(Object.values(config.adClimateMap))] : [],
   };
+}
+
+export async function facebookLeadEvidence(client: SupabaseClient, workspaceId: string) {
+  const status = facebookLeadStatus(workspaceId);
+  const config = configuredScope();
+  if (!config || config.workspaceId !== workspaceId) return status;
+  const lastImportAt = await lastIntegrationSuccess(client, workspaceId, "facebook_lead_imports", config.pageId);
+  return { ...status, lastImportAt };
 }
 
 function settings(workspaceId?: string): ServerSettings {
@@ -186,6 +195,39 @@ async function graph(settings: ServerSettings, path: string, fields: string, dea
     if (error instanceof ApiError) throw error;
     throw new ApiError("A Meta-kapcsolat megszakadt vagy időtúllépés történt. Próbáld újra.", 502);
   }
+}
+
+// Read-only form metadata for the one configured Page. No lead fields, names,
+// access tokens, supplied page IDs, arbitrary Graph URLs or automatic allowlisting.
+export async function inspectFacebookForms(workspaceId: string) {
+  const configured = settings(workspaceId);
+  const { pageId, formIds } = configured.config;
+  const deadline = Date.now() + 20_000;
+  const active = new Map<string, number | null>();
+  const visited = new Set<string>();
+  let after = "";
+  const invalid = () => new ApiError("A Facebook-űrlapok listája nem ellenőrizhető egyértelműen.", 502);
+  for (let n = 0; n < 10; n++) {
+    const page = await graph(configured, `${pageId}/leadgen_forms`, "id,page_id,status,leads_count", deadline,
+      { limit: "50", ...(after ? { after } : {}) });
+    if (!Array.isArray(page.data) || page.data.length > 50) throw invalid();
+    for (const form of page.data) {
+      if (!form || !isFacebookId(form.id) || form.page_id !== pageId || typeof form.status !== "string") throw invalid();
+      if (form.status !== "ACTIVE") continue;
+      const count = form.leads_count;
+      active.set(form.id, Number.isSafeInteger(count) && count >= 0 ? count : null);
+    }
+    const paging = page.paging as { next?: unknown; cursors?: { after?: unknown } } | undefined;
+    if (!paging?.next) {
+      const unknown = Array.from(active, ([id, count]) => ({ id, count })).filter(form => !formIds.includes(form.id));
+      return { checkedAt: new Date().toISOString(), active: active.size, unknown };
+    }
+    const cursor = paging.cursors?.after;
+    if (typeof cursor !== "string" || !cursor || cursor.length > 2048 || visited.has(cursor)) throw invalid();
+    visited.add(cursor);
+    after = cursor;
+  }
+  throw new ApiError("A lista túl hosszú volt a teljes ellenőrzéshez. A jóváhagyott űrlapok változatlanok.", 503);
 }
 
 async function verifyForm(settings: ServerSettings, formId: string, deadline: number) {

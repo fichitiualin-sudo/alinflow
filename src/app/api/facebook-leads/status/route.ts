@@ -1,11 +1,12 @@
 import { authorizeFacebookWorkspace } from "@/lib/alinflow/facebook-leads-auth";
-import { facebookApiError, facebookLeadStatus, parseFacebookBody, readFacebookBody } from "@/lib/alinflow/facebook-leads-server";
+import { facebookApiError, facebookLeadEvidence, inspectFacebookForms, parseFacebookBody, readFacebookBody } from "@/lib/alinflow/facebook-leads-server";
 
 export const runtime = "nodejs";
 
-async function status(request: Request, workspaceId: unknown) {
+async function status(request: Request, workspaceId: unknown, inspect = false) {
   const scope = await authorizeFacebookWorkspace(request, workspaceId);
-  return Response.json(facebookLeadStatus(scope.workspaceId), { headers: { "Cache-Control": "no-store" } });
+  const result = inspect ? await inspectFacebookForms(scope.workspaceId) : await facebookLeadEvidence(scope.client, scope.workspaceId);
+  return Response.json(result, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function GET(request: Request) {
@@ -14,6 +15,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  try { return await status(request, parseFacebookBody(await readFacebookBody(request, 4096)).workspaceId); }
+  try {
+    const body = parseFacebookBody(await readFacebookBody(request, 4096));
+    return await status(request, body.workspaceId, body.inspectForms === true);
+  }
   catch (error) { return facebookApiError(error); }
 }

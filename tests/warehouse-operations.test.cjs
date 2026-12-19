@@ -94,7 +94,7 @@ test("a rejected stock update releases the pending state and can be retried", as
   assert.deepEqual(action.state.busy, [true, false, true, false]);
 });
 
-function stockWorkspaceAction() {
+function stockWorkspaceAction(phase = "ready") {
   const requests = [];
   const pendingActionsRef = { current: new Set() };
   const state = { workspace: "workspace-a", messages: [], writes: 0, inventory: [], materials: [{ name: "Rézcső", stock: 4 }] };
@@ -105,6 +105,7 @@ function stockWorkspaceAction() {
     return promise;
   }
   const actions = harness({ Error }).functions(["addStock", "addMaterialStock", "addMaterialInventoryItem", "beginAction", "endAction"], {
+    inventoryRead: { phase }, setInventoryRead() {},
     pendingActionsRef, setPendingActions() {},
     currentWorkspaceId: () => state.workspace,
     materialInventory: state.materials,
@@ -126,6 +127,15 @@ function stockWorkspaceAction() {
 }
 
 for (const kind of ["climate", "material", "new-material"]) {
+  test(`${kind}: failed and in-progress inventory reads do not allow stock writes`, async () => {
+    for (const phase of ["loading", "stale"]) {
+      const action = stockWorkspaceAction(phase);
+      await action.start(kind);
+      assert.equal(action.requests.length, 0);
+      assert.equal(action.state.writes, 0);
+    }
+  });
+
   test(`${kind}: late stock success and failure cannot alter a different workspace`, async () => {
     for (const failed of [false, true]) {
       const action = stockWorkspaceAction();

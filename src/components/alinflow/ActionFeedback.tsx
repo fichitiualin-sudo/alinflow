@@ -27,12 +27,12 @@ export function ActionFeedbackProvider({ children }: { children: ReactNode }) {
     setFeedback((previous) => ({ message, tone: tone || inferActionFeedbackTone(message), revision: previous.revision + 1 }));
   }, []);
   useEffect(() => {
-    if (!feedback.message) return;
+    if (!feedback.message || feedback.tone === "error") return;
     const timeout = window.setTimeout(() => {
       setFeedback((current) => current.revision === feedback.revision ? { ...current, message: "" } : current);
     }, 5000);
     return () => window.clearTimeout(timeout);
-  }, [feedback.message, feedback.revision]);
+  }, [feedback.message, feedback.revision, feedback.tone]);
   const context = useMemo(() => ({ message: feedback.message, setMessage }), [feedback.message, setMessage]);
 
   return (
