@@ -15,7 +15,7 @@ html[data-theme="light"] :is(.wd,.wd-header) {
 .wd-header,.wd-heading,.wd-count,.wd-state,.wd-pager {justify-content:space-between}
 .wd-header,.wd-links,.wd-heading,.wd-state,.wd-shortcuts {flex-wrap:wrap}
 .wd-brand h1 {font-size:26px;font-weight:850;letter-spacing:-1px;line-height:1.04}
-.wd-brand h1 span,.wd a,.wd-header .wd-switch {color:var(--wd-accent)}
+.wd-brand h1 span,.wd a {color:var(--wd-accent)}
 .wd-brand p,.wd-heading p,.wd-count span,.wd-info strong,.wd-address,.wd-empty,.wd-week button,.wd-focus>p {font-size:14px;color:var(--wd-muted)}
 .wd-links {gap:6px;max-width:100%}
 .wd-header .wd-links button,.wd-tools label,.wd-weekhead button,.wd-shortcuts a,.wd-pager button {
@@ -37,7 +37,12 @@ html[data-theme="light"] :is(.wd,.wd-header) {
 .wd-tools label:focus-within{box-shadow:0 0 0 2px var(--wd-accent)}
 #munkanap .wd-tools input[type=search]{border:0!important;padding:0!important;color:var(--wd-ink)!important;background:transparent!important;box-shadow:none!important;font-size:16px;min-width:0;outline:none;width:100%;max-width:230px;font-weight:500}
 .wd-brand{max-width:100%;flex-wrap:wrap;overflow-wrap:anywhere}
-.wd-brand .theme-toggle,.wd-brand .wd-switch{font-size:13px;line-height:1.28;padding:6px;max-width:100%}
+.wd-brand .theme-toggle{font-size:13px;line-height:1.28;padding:6px;max-width:100%}
+.wd-layout-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding:3px;border:1px solid var(--wd-line);border-radius:15px;background:var(--wd-bg);max-width:100%}
+.wd-layout-switch button{padding:6px 13px;border-radius:11px;font-size:14px;line-height:1.25;color:var(--wd-ink)}
+.wd-layout-switch button[aria-pressed=false]:hover{background:var(--wd-tint)}
+.wd-layout-switch button[aria-pressed=true]{color:var(--wd-on);background:var(--wd-accent)}
+.wd-layout-switch button[aria-pressed=true]::before{content:"";display:inline-block;width:10px;height:6px;border:solid currentColor;border-width:0 0 2px 2px;transform:translateY(-3px) rotate(-45deg);margin-right:7px}
 .wd-brand .wd-logout{display:grid;place-items:center;min-width:40px;color:var(--wd-muted)}
 .wd svg {flex:none}
 .wd-grid {display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:start;gap:22px}
@@ -88,11 +93,12 @@ html[data-theme="light"] :is(.wd,.wd-header) {
 @media(max-width:1050px){.wd-grid{gap:14px;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}.wd-paper{padding:16px}}
 @media(max-width:860px){.wd-grid{grid-template-columns:1fr}.wd-focus{display:none}.wd-job[aria-pressed=true]{border-color:transparent;background:transparent}.wd-header{gap:10px}.wd-nav{gap:5px}.wd-heading{gap:12px}.wd-tools{flex:1;justify-content:end}.wd-heading .wd-primary{white-space:nowrap}}
 @media(max-width:680px){
-  main:has(.wd-header){padding-bottom:calc(86px + env(safe-area-inset-bottom))}
+  main:has(.wd-nav){padding-bottom:calc(86px + env(safe-area-inset-bottom))}
   .wd-header .wd-links{display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
   .wd-header .wd-links button,.wd-header .wd-links button:first-child{font-size:13px;line-height:1.2;padding:6px 2px;overflow-wrap:anywhere}
-  .wd-brand{display:grid;grid-template-columns:minmax(0,1fr) auto 75px 40px;gap:4px;width:100%}
-  .wd-brand .theme-toggle,.wd-brand .wd-switch{font-size:12px;padding:4px}
+  .wd-brand{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;width:100%}
+  .wd-brand .theme-toggle{font-size:12px;padding:4px 8px}
+  .wd-layout-switch{grid-column:1/-1}
   .wd-brand h1{font-size:21px}
   .wd-brand p{font-size:12px}
   .wd-nav{position:fixed;inset:auto 0 0;z-index:25;display:grid;grid-template-columns:repeat(4,1fr);background:var(--wd-bg);padding:5px 4px calc(5px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px #0e222910}
@@ -108,7 +114,6 @@ html[data-theme="light"] :is(.wd,.wd-header) {
 @media(max-width:370px){.wd-paper{padding:10px}.wd-weekhead{gap:3px}.wd-weekhead h3{font-size:16px}.wd-weekhead button{min-width:35px}.wd-header .wd-links button{font-size:12px}.wd-week{gap:1px}.wd-nav>*{font-size:11px}}
 @media(max-width:365px){
   .wd-header .wd-links{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .wd-brand{grid-template-columns:minmax(82px,1fr) auto 72px 36px}
   .wd-brand .wd-logout{min-width:36px}
   .wd-brand h1{font-size:19px}
   .wd-count,.wd-weekhead,.wd-pager{flex-wrap:wrap}

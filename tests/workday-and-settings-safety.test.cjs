@@ -29,6 +29,27 @@ test("classic, workday and complete calendar stay available without duplicated c
   for (const feature of ["renderCustomerSearchPanel", "renderDraftNoticePanel", "renderDashboardLeadsPanel", "renderWarehouseQuickView", "renderLeadImportPanel", "FacebookLeadsPanel", "renderQuickAppointmentDialog", "renderQuickAppointmentEmailPrompt"]) assert.ok(source.includes(feature));
 });
 
+test("the shared header offers both layouts and switching back saves only the display preference", () => {
+  const header = source.match(/<header className="wd-header">([\s\S]+?)<\/header>/)?.[1];
+  assert.ok(header);
+  const group = header.match(/role="group" aria-label="Kezdőlap nézete">([\s\S]+?)<\/div>/)?.[1];
+  assert.ok(group);
+  assert.match(group, /type="button" aria-pressed=\{!classicDashboard\} onClick=\{\(\) => changeDashboard\(false\)\}[^>]*>\s*Új nézet/);
+  assert.match(group, /type="button" aria-pressed=\{classicDashboard\} onClick=\{\(\) => changeDashboard\(true\)\}[^>]*>\s*Klasszikus/);
+  assert.equal((source.match(/<header className="wd-header">/g) || []).length, 1);
+  const stored = new Map([["alinflow-theme","light"]]);
+  const state = [];
+  const { changeDashboard } = h.functions(["changeDashboard"], {
+    setClassicDashboard: value => state.push(value),
+    localStorage: { setItem: (key, value) => stored.set(key, value) },
+  });
+  changeDashboard(true);
+  assert.equal(stored.get("alinflow-layout"), "classic");
+  changeDashboard(false);
+  assert.deepEqual(state, [true, false]);
+  assert.deepEqual([...stored], [["alinflow-theme", "light"], ["alinflow-layout", "workday"]]);
+});
+
 test("disjoint settings changes are merged at field level without dropping unknown or newer properties", () => {
   const latest = clone(settings.workspaceSettingsToRow(base,"ws"));
   latest.company_profile.website = "https://example.invalid";

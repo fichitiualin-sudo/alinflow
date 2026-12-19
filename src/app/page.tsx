@@ -8232,53 +8232,47 @@ function HomeContent() {
 
   return (
     <Shell>
-      {!classicDashboard ? <header className="wd-header">
+      <header className="wd-header">
         <div className="wd-brand">
           <div><h1>Alin<span>Flow</span></h1>{workspaceSchemaAvailable && activeWorkspace && <p>{activeWorkspace.name}</p>}</div>
           <ThemeToggle compact />
-          <button type="button" className="wd-switch text-xs" onClick={() => changeDashboard(true)}>Klasszikus nézet</button>
-          <button type="button" title="Kilépés" aria-label="Kilépés" onClick={handleLogout} className="wd-logout">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/>
-            </svg>
-          </button>
+          {classicDashboard ? (
+            <button type="button" onClick={() => navigateToView("settings")} title="Beállítások" aria-label="Beállítások"
+              className="no-print rounded-2xl border border-white/10 bg-white/10 px-3 py-2 text-xs font-black text-cyan-100 shadow-xl backdrop-blur transition hover:bg-white/15">
+              Beáll.
+            </button>
+          ) : (
+            <button type="button" title="Kilépés" aria-label="Kilépés" onClick={handleLogout} className="wd-logout">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/>
+              </svg>
+            </button>
+          )}
+          <div className="wd-layout-switch no-print" role="group" aria-label="Kezdőlap nézete">
+            <button type="button" aria-pressed={!classicDashboard} onClick={() => changeDashboard(false)} title="Munkanap nézet">
+              Új nézet
+            </button>
+            <button type="button" aria-pressed={classicDashboard} onClick={() => changeDashboard(true)} title="Klasszikus nézet">
+              Klasszikus
+            </button>
+          </div>
         </div>
-        <div className="wd-links">
+        {!classicDashboard ? <div className="wd-links">
           <button type="button" onClick={startNewCustomer}>+ Új ügyfél</button>
           <button type="button" onClick={() => document.getElementById("ugyfelkereso")?.scrollIntoView()}>Ügyfélkereső</button>
           <button type="button" onClick={() => navigateToView("maintenanceMap")}>Térkép</button>
           <button type="button" onClick={() => navigateToView("documents")}>Dokumentumok</button>
           <button type="button" onClick={() => navigateToView("archive")}>Lezárt ({archivedCustomers.length})</button>
           <button type="button" onClick={() => navigateToView("settings")}>Beállítások</button>
-        </div>
-      </header> : <header className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-5xl font-black">Alin<span className="text-cyan-300">Flow</span></h1>
-            <ThemeToggle compact />
-            <button
-              type="button"
-              onClick={() => navigateToView("settings")}
-              className="no-print rounded-2xl border border-white/10 bg-white/10 px-3 py-2 text-xs font-black text-cyan-100 shadow-xl backdrop-blur transition hover:bg-white/15"
-              title="Beállítások"
-            >
-              Beáll.
-            </button>
-          </div>
-          {workspaceSchemaAvailable && activeWorkspace ? (
-            <p className="mt-1 text-sm font-black text-cyan-200">{activeWorkspace.name}</p>
-          ) : null}
-        </div>
-        <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 [&>button]:min-w-0 [&>button]:px-2 [&>button]:py-3 [&>button]:text-center [&>button]:text-sm [&>button]:leading-tight sm:flex sm:flex-wrap sm:gap-3 sm:[&>button]:px-5 sm:[&>button]:py-4 sm:[&>button]:text-base">
+        </div> : <div className="grid w-full grid-cols-2 gap-2 min-[420px]:grid-cols-3 [&>button]:min-w-0 [&>button]:px-2 [&>button]:py-3 [&>button]:text-center [&>button]:text-sm [&>button]:leading-tight sm:flex sm:w-auto sm:flex-wrap sm:gap-3 sm:[&>button]:px-5 sm:[&>button]:py-4 sm:[&>button]:text-base">
           <Btn onClick={startNewCustomer}>+ Új ügyfél</Btn>
-          <Btn onClick={() => changeDashboard(false)}>Munkanap nézet</Btn>
           <Btn onClick={() => navigateToView("maintenanceMap")}>Térkép</Btn>
           <Btn color="blue" onClick={() => navigateToView("documents")}>Dokumentumok</Btn>
           <Btn color="green" onClick={() => navigateToView("warehouse")}>Raktár</Btn>
           <Btn color="red" onClick={() => navigateToView("archive")}>Lezárt ({archivedCustomers.length})</Btn>
           <button onClick={handleLogout} className="rounded-2xl border border-white/10 bg-white/10 px-5 py-4 font-black text-cyan-100">Kilépés</button>
-        </div>
-      </header>}
+        </div>}
+      </header>
       {renderQuickAppointmentDialog()}
       {renderQuickAppointmentEmailPrompt()}
 
