@@ -8236,7 +8236,17 @@ function HomeContent() {
       <header className="wd-header">
         <div className="wd-brand">
           <div><h1>Alin<span>Flow</span></h1>{workspaceSchemaAvailable && activeWorkspace && <p>{activeWorkspace.name}</p>}</div>
-          <ThemeToggle compact />
+          <div className="wd-display no-print">
+            <ThemeToggle compact />
+            <div className="wd-layout-switch" role="group" aria-label="Kezdőlap nézete">
+              <button type="button" aria-pressed={!classicDashboard} onClick={() => changeDashboard(false)} title="Munkanap nézet">
+                Új nézet
+              </button>
+              <button type="button" aria-pressed={classicDashboard} onClick={() => changeDashboard(true)} title="Klasszikus nézet">
+                Régi nézet
+              </button>
+            </div>
+          </div>
           {classicDashboard ? (
             <button type="button" onClick={() => navigateToView("settings")} title="Beállítások" aria-label="Beállítások"
               className="no-print rounded-2xl border border-white/10 bg-white/10 px-3 py-2 text-xs font-black text-cyan-100 shadow-xl backdrop-blur transition hover:bg-white/15">
@@ -8249,14 +8259,6 @@ function HomeContent() {
               </svg>
             </button>
           )}
-          <div className="wd-layout-switch no-print" role="group" aria-label="Kezdőlap nézete">
-            <button type="button" aria-pressed={!classicDashboard} onClick={() => changeDashboard(false)} title="Munkanap nézet">
-              Új nézet
-            </button>
-            <button type="button" aria-pressed={classicDashboard} onClick={() => changeDashboard(true)} title="Klasszikus nézet">
-              Klasszikus
-            </button>
-          </div>
         </div>
         {!classicDashboard ? <div className="wd-links">
           <button type="button" onClick={startNewCustomer}><WorkdayIcon name="customer" />Új ügyfél</button>

@@ -100,13 +100,15 @@ test("classic, workday and complete calendar stay available without duplicated c
   for (const feature of ["renderCustomerSearchPanel", "renderDraftNoticePanel", "renderDashboardLeadsPanel", "renderWarehouseQuickView", "renderLeadImportPanel", "FacebookLeadsPanel", "renderQuickAppointmentDialog", "renderQuickAppointmentEmailPrompt"]) assert.ok(source.includes(feature));
 });
 
-test("the shared header offers both layouts and switching back saves only the display preference", () => {
+test("the shared header keeps both layouts next to the theme toggle and saves each preference separately", () => {
   const header = source.match(/<header className="wd-header">([\s\S]+?)<\/header>/)?.[1];
   assert.ok(header);
+  assert.match(header, /<div className="wd-display no-print">\s*<ThemeToggle compact \/>\s*<div className="wd-layout-switch" role="group"/);
+  assert.equal(header.match(/<ThemeToggle\b/g)?.length, 1);
   const group = header.match(/role="group" aria-label="Kezdőlap nézete">([\s\S]+?)<\/div>/)?.[1];
   assert.ok(group);
   assert.match(group, /type="button" aria-pressed=\{!classicDashboard\} onClick=\{\(\) => changeDashboard\(false\)\}[^>]*>\s*Új nézet/);
-  assert.match(group, /type="button" aria-pressed=\{classicDashboard\} onClick=\{\(\) => changeDashboard\(true\)\}[^>]*>\s*Klasszikus/);
+  assert.match(group, /type="button" aria-pressed=\{classicDashboard\} onClick=\{\(\) => changeDashboard\(true\)\}[^>]*>\s*Régi nézet/);
   assert.equal((source.match(/<header className="wd-header">/g) || []).length, 1);
   const stored = new Map([["alinflow-theme","light"]]);
   const state = [];
