@@ -5,6 +5,7 @@ import type { Workspace } from "@/lib/alinflow/types";
 import type { BillingInvoiceMode, PaymentMethod, WorkspaceSettings } from "@/lib/alinflow/workspace-settings";
 import { normalizeManualCalendarEmail } from "@/lib/alinflow/workspace-settings";
 import { Back, Shell } from "@/components/alinflow/LayoutPrimitives";
+import { IPhoneInstallHelp } from "./HomeScreenApp";
 import { WorkSectionIcon, type WorkSectionIconName } from "@/components/alinflow/WorkSectionIcon";
 import { GoogleContactsSettingsPanel } from "@/components/alinflow/GoogleContactsSettingsPanel";
 import { GoogleCalendarSettingsPanel } from "@/components/alinflow/GoogleCalendarSettingsPanel";
@@ -157,6 +158,7 @@ export function SettingsPanel({
       <div className="mx-auto w-full max-w-5xl">
         <section className="rounded-[2rem] border border-white/10 bg-white/5 p-3 shadow-2xl sm:p-6">
           <h2 className="mb-5 text-2xl font-black">Beállítások</h2>
+          <IPhoneInstallHelp />
           <fieldset disabled={saving} aria-busy={saving} className="min-w-0 space-y-4 border-0 p-0">
             <div className="rounded-2xl bg-cyan-300/10 p-4 text-sm text-cyan-100">
               <p className="font-black">{activeWorkspace?.name || "Aktuális munkaterület"}</p>

@@ -145,6 +145,7 @@ import type { QuoteDocumentReceipt, QuoteDocumentVersion } from "@/lib/alinflow/
 import { quoteEditorActions } from "@/lib/alinflow/quote-editor";
 import { WorkPagePanel } from "@/components/alinflow/WorkPagePanel";
 import { LoginScreen } from "@/components/alinflow/LoginScreen";
+import { AppLaunch } from "@/components/alinflow/HomeScreenApp";
 import { Back, Btn, Card, Field, Gradient, InfoRow, Layout, Main, Shell, Side, StepButton, ThemeToggle } from "@/components/alinflow/LayoutPrimitives";
 import { Stats } from "@/components/alinflow/StatsPanel";
 import { WorkdayPanel } from "@/components/alinflow/WorkdayPanel";
@@ -5585,7 +5586,7 @@ function HomeContent() {
 
 
   if (authLoading) {
-    return <main className="min-h-screen bg-slate-950 p-8 text-slate-100"><div className="mx-auto max-w-xl rounded-3xl border border-white/10 bg-slate-900/80 p-6 font-black">AlinFlow betöltése...</div></main>;
+    return <AppLaunch message="Bejelentkezés ellenőrzése…" />;
   }
 
   if (!user) {
@@ -5593,7 +5594,7 @@ function HomeContent() {
   }
 
   if (dataLoading && !initialDataReady) {
-    return <main className="min-h-screen bg-slate-950 p-8 text-slate-100"><div className="mx-auto max-w-xl rounded-3xl border border-white/10 bg-slate-900/80 p-6 font-black">Adatok betöltése Supabase-ből...</div></main>;
+    return <AppLaunch message="Munkaterület betöltése…" />;
   }
 
   if (view==="tasks") {

@@ -7,6 +7,54 @@ body {
   color: white;
 }
 
+/* The iPhone app uses the normal viewport so all existing fixed controls
+   stay inside the safe area, including signing and camera dialogs. */
+.af-launch, .af-login { min-height: 100vh; min-height: 100dvh; }
+.af-launch {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #08111f;
+  color: #eff8ff;
+  text-align: center;
+  font-family: "Instrument Sans", system-ui, sans-serif;
+}
+.af-launch h1 { font-size: clamp(46px,14vw,64px); font-weight: 700; letter-spacing: -.055em; }
+.af-launch p { min-height: 3em; font-size: 16px; margin-top: 6px; opacity: .8; }
+.af-login-brand {
+  margin-bottom: 18px;
+  font: 700 30px/1 "Instrument Sans", system-ui, sans-serif;
+  letter-spacing: -.05em;
+}
+.af-install {
+  margin: 0 0 14px;
+  border: 1px solid #64e3d340;
+  border-radius: 16px;
+  text-align: left;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.af-install summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 9px 10px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+.af-install summary::-webkit-details-marker { display: none; }
+.af-install summary::after { content: "+"; margin-left: auto; font-size: 20px; }
+.af-install[open] summary::after { content: "−"; }
+.af-install svg { flex: none; }
+.af-install ol { margin: 2px 14px 0 34px; list-style: decimal; }
+.af-install li + li { margin-top: 8px; }
+.af-install p { margin: 11px 14px 14px; font-size: 14px; }
+.af-login-brand span, .af-launch h1 span, .af-install summary { color: #64e3d3; }
+html[data-theme="light"] :is(.af-login-brand span,.af-launch h1 span,.af-install summary) { color: #006e68; }
+@media (display-mode: standalone), print { .af-install { display:none; } }
+
 html[data-theme="light"],
 html[data-theme="light"] body {
   background: #f8fafc !important;

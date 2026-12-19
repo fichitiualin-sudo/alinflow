@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="AlinFlow">
+  <path fill="#081c30" d="M0 0h512v512H0z"/>
+  <g fill="#f3fbff">
+    <path fill-rule="evenodd" d="M56 241 115 83h47l59 158h-42l-10-30h-62l-10 30Zm61-61h42l-21-62Z"/>
+    <path d="M231 83h38v158h-38zM285 127h38v114h-38z"/>
+    <circle cx="304" cy="94" r="20"/>
+    <path d="M339 127h36v16q13-19 38-19 42 0 42 48v69h-38v-63q0-22-18-22-22 0-22 26v59h-38Z"/>
+  </g>
+  <g fill="#64e3d3">
+    <path d="M64 268h113v32h-76v30h63v31h-63v55H64zM186 268h34v148h-34z"/>
+    <path fill-rule="evenodd" d="M286 305c33 0 55 23 55 57 0 33-22 57-55 57s-55-24-55-57c0-34 22-57 55-57Zm0 28c-14 0-22 11-22 29s8 29 22 29 22-11 22-29-8-29-22-29Z"/>
+    <path d="M350 308h34l13 65 15-65h27l15 65 13-65h34l-30 108h-33l-13-57-14 57h-32z" transform="translate(69) scale(.79 1)"/>
+  </g>
+</svg>
